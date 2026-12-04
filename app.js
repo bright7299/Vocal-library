@@ -347,21 +347,57 @@ function cardHTML(it) {
   const k = KIND[it.kind] || KIND.link;
   const n = S.counts[it.id] || 0;
   const cm = n ? `<span class="cmc" title="댓글 ${n}개">댓글 ${n}</span>` : '';
+  const canPlay = playable(it);
   if (S.size === 0) {
-    return `<button class="row" data-id="${it.id}">
-      <span class="r-no">No.${pad(it.no)}</span>
-      <span class="r-kind k-${k.group}">${k.label}</span>
-      <span class="r-title">${esc(it.title)}</span>
-      <span class="r-coll">${esc(it.collection || '')}</span>
-      <span class="r-date">${fmtDate(it.item_date)}</span>
-      <span class="r-cm">${cm}</span></button>`;
+    return `<div class="row" data-id="${it.id}">
+      ${canPlay ? `<button class="r-play" data-play aria-label="여기서 재생: ${esc(it.title)}">${PLAY}</button>` : '<span class="r-sp"></span>'}
+      <button class="r-main" data-open>
+        <span class="r-no">No.${pad(it.no)}</span>
+        <span class="r-kind k-${k.group}">${k.label}</span>
+        <span class="r-title">${esc(it.title)}</span>
+        <span class="r-coll">${esc(it.collection || '')}</span>
+        <span class="r-date">${fmtDate(it.item_date)}</span>
+        <span class="r-cm">${cm}</span>
+      </button></div>`;
   }
-  return `<button class="card" data-id="${it.id}">
-    <div class="thumb">${thumbHTML(it)}${k.group === 'video' ? `<span class="play">${PLAY}</span>` : ''}<span class="badge-kind">${k.label}</span></div>
-    <div class="cmeta">
-      <div class="ctitle">${esc(it.title)}</div>
-      <div class="csub"><span>No.${pad(it.no)}</span>${it.item_date ? `<span>${fmtDate(it.item_date)}</span>` : ''}${it.collection ? `<span>${esc(it.collection)}</span>` : ''}${cm}</div>
-    </div></button>`;
+  return `<article class="card" data-id="${it.id}">
+    <button class="thumb" ${canPlay ? `data-play aria-label="여기서 재생: ${esc(it.title)}"` : `data-open aria-label="${esc(it.title)} 열기"`}>${thumbHTML(it)}${canPlay ? `<span class="play">${PLAY}</span>` : ''}<span class="badge-kind">${k.label}</span></button>
+    <button class="cmeta" data-open>
+      <span class="ctitle">${esc(it.title)}</span>
+      <span class="csub"><span>No.${pad(it.no)}</span>${it.item_date ? `<span>${fmtDate(it.item_date)}</span>` : ''}${it.collection ? `<span>${esc(it.collection)}</span>` : ''}${cm}</span>
+    </button></article>`;
+}
+
+// ── 메인 화면에서 바로 재생 ──
+function playable(it) {
+  if (KIND[it.kind]?.group !== 'video') return false;
+  if (it.kind === 'youtube') return !!ytInfo(it.url);
+  if (it.kind === 'vimeo') return !!vimeoId(it.url);
+  if (it.kind === 'drive') return !!driveId(it.url);
+  return !!mediaSrc(it);
+}
+function stopInline() {
+  if (!S.playing) return;
+  const el = document.querySelector(`#grid [data-id="${S.playing}"]`);
+  const it = byId(S.playing);
+  S.playing = null;
+  if (el && it) el.outerHTML = cardHTML(it);
+}
+function playInline(el, it) {
+  if (S.playing === it.id) return;
+  stopInline();
+  const card = document.querySelector(`#grid [data-id="${it.id}"]`) || el;
+  const player = playerHTML(it);
+  if (!player) { openItem(it); return; }
+  S.playing = it.id;
+  if (card.classList.contains('row')) {
+    card.classList.add('playing');
+    card.insertAdjacentHTML('beforeend', `<div class="row-player">${player}</div>`);
+  } else {
+    card.classList.add('playing');
+    const k = KIND[it.kind] || KIND.link;
+    card.querySelector('.thumb').outerHTML = `<div class="thumb playing">${player}<span class="badge-kind">${k.label}</span></div>`;
+  }
 }
 
 function render() { renderFilters(); renderGrid(); renderOwner(); }
@@ -391,6 +427,7 @@ function renderGrid() {
   $('#size-label').textContent = SIZES[S.size];
   const list = sorted(filtered());
   const grid = $('#grid');
+  S.playing = null; // 목록을 다시 그리면 바로 재생 중이던 영상은 멈춰요.
   grid.className = S.size === 0 ? 'grid list' : 'grid';
   if (!S.items.length) {
     grid.innerHTML = `<div class="empty"><p>아직 등록된 자료가 없어요.</p>${S.owner ? '<p>오른쪽 위 <b>+ 자료 추가</b>를 누르거나 파일을 화면에 끌어다 놓으세요.</p>' : ''}</div>`;
@@ -425,7 +462,7 @@ function playerHTML(it) {
     case 'youtube': {
       const y = ytInfo(it.url); if (!y) break;
       const q = `autoplay=1&rel=0&playsinline=1${y.start ? '&start=' + y.start : ''}`;
-      return `<div class="frame"><iframe src="https://www.youtube-nocookie.com/embed/${y.id}?${q}" title="${esc(it.title)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>`;
+      return `<div class="frame"><iframe src="https://www.youtube.com/embed/${y.id}?${q}" title="${esc(it.title)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>`;
     }
     case 'vimeo': {
       const v = vimeoId(it.url); if (!v) break;
@@ -496,6 +533,7 @@ function navList() {
   return f.some((x) => x.id === S.open) ? f : sorted(S.items);
 }
 function showViewer(it) {
+  stopInline();
   S.open = it.id;
   const list = navList(), i = list.findIndex((x) => x.id === it.id);
   $('#vpos').textContent = i >= 0 ? `${i + 1} / ${list.length}` : '';
@@ -853,7 +891,12 @@ function bindUI() {
   $('#tag-row').addEventListener('click', (e) => { const b = e.target.closest('[data-tag]'); if (b) { S.tag = S.tag === b.dataset.tag ? '' : b.dataset.tag; render(); } });
   $('#q').addEventListener('input', (e) => { S.q = e.target.value; renderGrid(); });
   $('#size').addEventListener('input', (e) => { S.size = +e.target.value; localStorage.setItem('lib-size', S.size); renderGrid(); });
-  $('#grid').addEventListener('click', (e) => { const c = e.target.closest('[data-id]'); const it = c && byId(c.dataset.id); if (it) openItem(it); });
+  $('#grid').addEventListener('click', (e) => {
+    const c = e.target.closest('[data-id]'); const it = c && byId(c.dataset.id);
+    if (!it) return;
+    if (e.target.closest('[data-play]')) playInline(c, it);
+    else if (e.target.closest('[data-open]')) openItem(it);
+  });
   $('#btn-add').addEventListener('click', () => openEditor());
   $('#btn-login').addEventListener('click', () => (S.owner ? logout() : openLogin()));
 
