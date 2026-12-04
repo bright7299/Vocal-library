@@ -12,4 +12,4 @@ export const SUPABASE_URL = 'https://qqwawhvvligwuendyoci.supabase.co';
 export const SUPABASE_KEY = 'sb_publishable_t12WzCjtku-dN3ijbcqsnA_s1iZ7H78';
 
 // 사이트 이름
-export const SITE_TITLE = '미디어 서재';
+export const SITE_TITLE = '형빈 저장소';
