@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="200" height="90" viewBox="0 0 200 90">
+  <!-- 당근밭 뒷줄: 앞줄보다 연하고 작게 (멀리 있는 느낌) -->
+  <path d="M0 30 Q50 22 100 30 T200 30 V90 H0 Z" fill="#e3efd6"/>
+  <g fill="#cfe5c3">
+    <g transform="translate(30 31)">
+      <path d="M0 0 C-2 -7 -6 -11 -9 -14 C-4 -13 -1 -8 0 0Z"/>
+      <path d="M0 0 C0 -8 0 -14 2 -19 C4 -14 2 -8 0 0Z"/>
+      <path d="M0 0 C2 -6 6 -10 9 -12 C6 -7 3 -3 0 0Z"/>
+    </g>
+    <g transform="translate(98 29)">
+      <path d="M0 0 C-2 -8 -7 -12 -10 -16 C-5 -15 -1 -9 0 0Z"/>
+      <path d="M0 0 C0 -9 0 -16 2 -22 C4 -16 2 -9 0 0Z"/>
+      <path d="M0 0 C2 -7 7 -11 10 -14 C7 -8 3 -3 0 0Z"/>
+    </g>
+    <g transform="translate(160 32)">
+      <path d="M0 0 C-2 -6 -5 -9 -8 -12 C-3 -11 -1 -7 0 0Z"/>
+      <path d="M0 0 C0 -7 0 -12 2 -16 C3 -12 2 -7 0 0Z"/>
+      <path d="M0 0 C2 -5 5 -8 8 -10 C5 -6 2 -2 0 0Z"/>
+    </g>
+  </g>
+  <g fill="#fbd6b9">
+    <ellipse cx="30" cy="32" rx="5" ry="3"/>
+    <ellipse cx="98" cy="30.5" rx="5.6" ry="3.2"/>
+    <ellipse cx="160" cy="33" rx="4.6" ry="2.8"/>
+  </g>
+</svg>

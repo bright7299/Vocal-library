@@ -463,3 +463,22 @@ body[data-size="4"] .ctitle { font-size: 16.5px; }
   .sb-hint { display: none; }
   .selbar { padding: 10px 12px; bottom: 8px; }
 }
+
+/* ── 화면 아래 당근밭 (항상 바닥에 붙어 있는 배경) ── */
+:root { --field-h: 130px; }
+.field {
+  position: fixed; left: 0; right: 0; bottom: 0; height: var(--field-h); z-index: 0; pointer-events: none;
+  background:
+    url("field-front.svg") 0 100% / auto 110px repeat-x,
+    url("field-back.svg") 37px calc(100% - 14px) / auto 90px repeat-x;
+  /* 위쪽 가장자리를 부드럽게 흐리게 */
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 22px);
+          mask-image: linear-gradient(to bottom, transparent 0, #000 22px);
+}
+.banner, .top, .layout, .foot { position: relative; z-index: 1; }
+body { padding-bottom: calc(var(--field-h) - 40px); }
+@media (prefers-color-scheme: dark) { .field { opacity: .38; filter: saturate(.8); } }
+@media (max-width: 720px) {
+  :root { --field-h: 92px; }
+  .field { background-size: auto 78px, auto 64px; background-position: 0 100%, 26px calc(100% - 10px); }
+}

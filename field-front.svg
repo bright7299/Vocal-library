@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="260" height="110" viewBox="0 0 260 110">
+  <!-- 당근밭 앞줄: 가로로 반복되는 한 칸 (양 끝 높이가 같아 이음새가 없어요) -->
+  <style>
+    .lf { transform-box: fill-box; transform-origin: 50% 100%; animation: sway 4.8s ease-in-out infinite; }
+    .d1 { animation-delay: -1.6s; } .d2 { animation-delay: -3.1s; }
+    @keyframes sway { 0%, 100% { transform: rotate(-3deg); } 50% { transform: rotate(3deg); } }
+    @media (prefers-reduced-motion: reduce) { .lf { animation: none; } }
+  </style>
+
+  <!-- 흙 -->
+  <path d="M0 60 Q65 48 130 60 T260 60 V110 H0 Z" fill="#f4dfc6"/>
+  <path d="M0 74 Q65 66 130 74 T260 74 V110 H0 Z" fill="#efd5b7" opacity=".55"/>
+  <g stroke="#e3c3a0" stroke-width="2" stroke-linecap="round" fill="none" opacity=".8">
+    <path d="M20 88 h14"/><path d="M92 96 h10"/><path d="M160 86 h16"/><path d="M226 98 h10"/>
+  </g>
+  <g fill="#e8cdae">
+    <circle cx="70" cy="84" r="1.6"/><circle cx="118" cy="102" r="1.4"/><circle cx="196" cy="92" r="1.6"/><circle cx="246" cy="80" r="1.3"/>
+  </g>
+
+  <!-- 당근 1 -->
+  <g transform="translate(44 58)">
+    <g class="lf">
+      <path d="M0 0 C-2 -10 -9 -16 -13 -22 C-6 -21 -1 -13 0 0Z" fill="#b5dba8"/>
+      <path d="M0 0 C0 -12 -1 -22 2 -30 C5 -22 3 -12 0 0Z" fill="#a3d196"/>
+      <path d="M0 0 C3 -9 9 -15 14 -19 C9 -11 4 -5 0 0Z" fill="#bfe2b3"/>
+    </g>
+    <path d="M-9 2 Q0 -5 9 2 Q8 12 0 15 Q-8 12 -9 2Z" fill="#f8bd92"/>
+    <path d="M-5 6 h3 M3 9 h3" stroke="#eea57c" stroke-width="1.4" stroke-linecap="round"/>
+  </g>
+
+  <!-- 당근 2 (얼굴) -->
+  <g transform="translate(132 61)">
+    <g class="lf d1">
+      <path d="M0 0 C-3 -12 -11 -19 -16 -26 C-7 -25 -1 -15 0 0Z" fill="#a3d196"/>
+      <path d="M0 0 C0 -14 -1 -26 3 -36 C7 -26 4 -14 0 0Z" fill="#b5dba8"/>
+      <path d="M0 0 C3 -11 11 -18 17 -23 C11 -13 5 -6 0 0Z" fill="#a9d59c"/>
+    </g>
+    <path d="M-12 2 Q0 -7 12 2 Q11 16 0 20 Q-11 16 -12 2Z" fill="#f8bb8e"/>
+    <circle cx="-4.5" cy="7" r="1.3" fill="#9a7663"/>
+    <circle cx="4.5" cy="7" r="1.3" fill="#9a7663"/>
+    <path d="M-1.6 10 Q0 11.4 1.6 10" stroke="#9a7663" stroke-width="1.1" fill="none" stroke-linecap="round"/>
+    <circle cx="-7.5" cy="10" r="2" fill="#f6a091" opacity=".55"/>
+    <circle cx="7.5" cy="10" r="2" fill="#f6a091" opacity=".55"/>
+  </g>
+
+  <!-- 당근 3 -->
+  <g transform="translate(212 63)">
+    <g class="lf d2">
+      <path d="M0 0 C-2 -9 -8 -14 -12 -19 C-5 -18 -1 -11 0 0Z" fill="#bfe2b3"/>
+      <path d="M0 0 C0 -10 -1 -19 2 -26 C5 -19 3 -10 0 0Z" fill="#a3d196"/>
+      <path d="M0 0 C3 -8 8 -13 12 -16 C8 -9 4 -4 0 0Z" fill="#b5dba8"/>
+    </g>
+    <path d="M-8 2 Q0 -4 8 2 Q7 10 0 13 Q-7 10 -8 2Z" fill="#f9c39b"/>
+    <path d="M-4 5 h3" stroke="#eea57c" stroke-width="1.4" stroke-linecap="round"/>
+  </g>
+
+  <!-- 새싹과 작은 꽃 -->
+  <g transform="translate(88 60)">
+    <path d="M0 0 V-7" stroke="#a9d59c" stroke-width="1.6" stroke-linecap="round"/>
+    <ellipse cx="-3.5" cy="-8" rx="3.6" ry="2" transform="rotate(-25 -3.5 -8)" fill="#b5dba8"/>
+    <ellipse cx="3.5" cy="-9" rx="3.6" ry="2" transform="rotate(25 3.5 -9)" fill="#a9d59c"/>
+  </g>
+  <g transform="translate(176 66)">
+    <path d="M0 0 V-10" stroke="#a9d59c" stroke-width="1.5" stroke-linecap="round"/>
+    <g fill="#fff6e8"><circle cx="0" cy="-15" r="2.6"/><circle cx="-3.4" cy="-12.6" r="2.6"/><circle cx="3.4" cy="-12.6" r="2.6"/><circle cx="-2" cy="-9" r="2.4"/><circle cx="2" cy="-9" r="2.4"/></g>
+    <circle cx="0" cy="-12" r="1.9" fill="#f7d98a"/>
+  </g>
+</svg>
