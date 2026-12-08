@@ -35,10 +35,20 @@
   <div id="tag-row" class="tag-row"></div>
 </header>
 
-<main>
-  <div id="status" class="status"></div>
-  <div id="grid" class="grid"></div>
-</main>
+<div id="layout" class="layout">
+  <aside id="side" class="side" hidden>
+    <div class="side-h">게시판</div>
+    <nav id="boards" class="boards" aria-label="게시판"></nav>
+  </aside>
+  <main>
+    <div id="status" class="status"></div>
+    <div id="grid" class="grid"></div>
+  </main>
+  <aside id="cal-side" class="cal-side">
+    <button id="cal-toggle" class="btn cal-toggle" type="button">달력</button>
+    <div id="cal" class="cal"></div>
+  </aside>
+</div>
 
 <footer class="foot">
   <span id="count"></span>

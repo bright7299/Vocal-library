@@ -226,6 +226,12 @@ async function supabaseBackend() {
       const ok = chk(await sb.rpc('delete_my_comment', { cid: id, tok: token }));
       if (!ok) throw new Error('이 댓글을 지울 수 없어요.');
     },
+    async listBoards() { return chk(await sb.from('boards').select('*').order('sort').order('created_at')); },
+    async saveBoard(row, id) {
+      if (id) return chk(await sb.from('boards').update(row).eq('id', id).select().single());
+      return chk(await sb.from('boards').insert(row).select().single());
+    },
+    async deleteBoard(id) { chk(await sb.from('boards').delete().eq('id', id)); },
   };
 }
 
@@ -248,6 +254,7 @@ function demoBackend() {
     };
     db.comments.push({ id: uuid(), item_id: db.items[2].id, name: '방문자', body: '댓글에도 링크를 남길 수 있어요: https://www.blender.org', is_owner: false, created_at: t, token: null });
   }
+  db.boards = db.boards || [];
   let owner = localStorage.getItem(KEY + ':owner') === '1';
   const save = () => localStorage.setItem(KEY, JSON.stringify(db));
   save();
@@ -282,6 +289,17 @@ function demoBackend() {
       if (!c || (!asOwner && c.token !== token)) throw new Error('이 댓글을 지울 수 없어요.');
       db.comments = db.comments.filter((x) => x.id !== id); save();
     },
+    async listBoards() { return [...db.boards].sort((a, b) => a.sort - b.sort || a.created_at.localeCompare(b.created_at)); },
+    async saveBoard(row, id) {
+      if (id) { const b = db.boards.find((x) => x.id === id); Object.assign(b, row); save(); return { ...b }; }
+      const b = { sort: 0, ...row, id: uuid(), created_at: new Date().toISOString() };
+      db.boards.push(b); save(); return { ...b };
+    },
+    async deleteBoard(id) {
+      db.boards = db.boards.filter((x) => x.id !== id);
+      for (const it of db.items) if (it.board_id === id) it.board_id = null;
+      save();
+    },
   };
 }
 
@@ -294,7 +312,7 @@ async function driveFolderFiles() {
   do {
     const p = new URLSearchParams({
       q: `'${DRIVE_FOLDER}' in parents and trashed = false and mimeType contains 'video/'`,
-      fields: 'nextPageToken,files(id,name,createdTime,modifiedTime,size,thumbnailLink)',
+      fields: 'nextPageToken,files(id,name,createdTime,modifiedTime,size,thumbnailLink,videoMediaMetadata(width,height))',
       pageSize: '1000', orderBy: 'createdTime desc', key: DRIVE_KEY,
       supportsAllDrives: 'true', includeItemsFromAllDrives: 'true',
     });
@@ -315,18 +333,28 @@ function localDate(t) {
   d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
   return d.toISOString().slice(0, 10);
 }
+// 파일 이름 속 날짜(예: '2026 12 02_…', '20261005_203054')를 찾아요.
+function dateFromName(name) {
+  const m = String(name || '').match(/(?:^|\D)(20\d{2})[ ._-]?(0[1-9]|1[0-2])[ ._-]?(0[1-9]|[12]\d|3[01])(?!\d)/);
+  return m ? `${m[1]}-${m[2]}-${m[3]}` : null;
+}
 // 아직 서재에 등록하지 않은 드라이브 영상은 '드라이브 폴더' 자료로 보여 줘요. (DB에는 없음)
+// 날짜는 파일 이름 속 날짜, 없으면 드라이브에 올린 날이에요.
 function driveItem(f) {
   const t = f.createdTime || f.modifiedTime || new Date().toISOString();
   return {
     id: 'gd:' + f.id, gd: f.id, virtual: true, kind: 'drive',
     url: `https://drive.google.com/file/d/${f.id}/view`,
     title: (f.name || '').replace(/\.[^.]+$/, '') || f.name || '제목 없음',
-    body: '', collection: '', tags: [], item_date: localDate(t), created_at: t,
+    body: '', collection: '', tags: [], board_id: null,
+    item_date: dateFromName(f.name) || localDate(t), created_at: t,
     file_size: Number(f.size) || null,
     thumb: f.thumbnailLink ? f.thumbnailLink.replace(/=s\d+$/, '=s800') : '',
   };
 }
+// 드라이브 영상은 사이트 자체 플레이어로 바로 받아 재생해요(로딩 표시·재생바가 잘 보이게).
+// 브라우저가 재생하지 못하면 드라이브 플레이어로 바꿔요.
+const driveStream = (id) => `https://www.googleapis.com/drive/v3/files/${id}?alt=media&key=${encodeURIComponent(DRIVE_KEY)}`;
 
 // ───────────────────────── 상태 ─────────────────────────
 let api;
@@ -336,6 +364,8 @@ const S = {
   sort: localStorage.getItem('lib-sort') || 'new',
   size: Math.min(4, Math.max(0, parseInt(localStorage.getItem('lib-size') ?? '2', 10) || 0)),
   open: null, pushed: false, ed: null, lastComment: 0,
+  driveMeta: {}, boards: [], boardsMissing: false, board: '',
+  day: '', calY: new Date().getFullYear(), calM: new Date().getMonth(),
 };
 if (!localStorage.getItem('lib-size')) S.size = 2;
 
@@ -363,7 +393,10 @@ const setTokens = (o) => localStorage.setItem('lib-ctokens', JSON.stringify(o));
 // ───────────────────────── 목록 ─────────────────────────
 function filtered() {
   const q = S.q.trim().toLowerCase();
+  const bids = new Set(S.boards.map((b) => b.id));
   return S.items.filter((it) => {
+    if (S.board === 'none') { if (it.board_id && bids.has(it.board_id)) return false; }
+    else if (S.board && it.board_id !== S.board) return false;
     if (S.kind !== 'all' && KIND[it.kind]?.group !== S.kind) return false;
     if (S.collection && (it.collection || '') !== S.collection) return false;
     if (S.tag && !(it.tags || []).includes(S.tag)) return false;
@@ -436,8 +469,10 @@ function stopInline() {
   const el = document.querySelector(`#grid [data-id="${S.playing}"]`);
   const it = byId(S.playing);
   S.playing = null;
+  stopMediaIn(el);
   if (el && it) el.outerHTML = cardHTML(it);
 }
+// 재생할 때는 카드가 한 줄 전체로 넓어져요. (유튜브는 플레이어가 200×200보다 작으면 재생을 멈춰요)
 function playInline(el, it) {
   if (S.playing === it.id) return;
   stopInline();
@@ -445,17 +480,132 @@ function playInline(el, it) {
   const player = playerHTML(it);
   if (!player) { openItem(it); return; }
   S.playing = it.id;
+  const bar = `<div class="pbar"><button class="btn" data-stop>■ 재생 닫기</button><button class="btn" data-open>게시글·댓글 보기</button></div>`;
+  card.classList.add('playing');
   if (card.classList.contains('row')) {
-    card.classList.add('playing');
-    card.insertAdjacentHTML('beforeend', `<div class="row-player">${player}</div>`);
+    card.insertAdjacentHTML('beforeend', `<div class="row-player">${player}${bar}</div>`);
   } else {
-    card.classList.add('playing');
-    const k = KIND[it.kind] || KIND.link;
-    card.querySelector('.thumb').outerHTML = `<div class="thumb playing">${player}<span class="badge-kind">${k.label}</span></div>`;
+    card.querySelector('.thumb').outerHTML = `<div class="thumb playing">${player}</div>${bar}`;
   }
+  wirePlayers(card);
+  requestAnimationFrame(() => card.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
 }
 
-function render() { renderFilters(); renderGrid(); renderOwner(); }
+function render() { renderBoards(); renderFilters(); renderGrid(); renderOwner(); }
+
+// ── 왼쪽 게시판 ──
+function renderBoards() {
+  const show = S.boards.length > 0 || S.owner;
+  $('#side').hidden = !show;
+  $('#layout').classList.toggle('noside', !show);
+  if (S.board && S.board !== 'none' && !S.boards.some((b) => b.id === S.board)) S.board = '';
+  const bids = new Set(S.boards.map((b) => b.id));
+  const cnt = {}; let none = 0;
+  for (const it of S.items) { if (it.board_id && bids.has(it.board_id)) cnt[it.board_id] = (cnt[it.board_id] || 0) + 1; else none++; }
+  if (S.board === 'none' && !none) S.board = '';
+  const btn = (id, label, n) => `<button class="bd${S.board === id ? ' on' : ''}" data-board="${esc(id)}"><span>${esc(label)}</span><small>${n}</small></button>`;
+  let h = `<div class="bd-item">${btn('', '전체', S.items.length)}</div>`;
+  h += S.boards.map((b, i) => `<div class="bd-item">${btn(b.id, b.name, cnt[b.id] || 0)}${S.owner ? `<span class="bd-ops"><button data-bup="${b.id}" title="위로 올리기" aria-label="${esc(b.name)} 위로"${i ? '' : ' disabled'}>▲</button><button data-bedit="${b.id}" title="이름 바꾸기" aria-label="${esc(b.name)} 이름 바꾸기">✎</button><button data-bdel="${b.id}" title="게시판 삭제" aria-label="${esc(b.name)} 삭제">✕</button></span>` : ''}</div>`).join('');
+  if (S.boards.length && none) h += `<div class="bd-item">${btn('none', '미분류', none)}</div>`;
+  if (S.owner) h += S.boardsMissing
+    ? '<p class="bd-note">게시판을 쓰려면 Supabase SQL Editor에서 <b>supabase_boards.sql</b>을 한 번 실행해 주세요.</p>'
+    : '<button class="bd-add" data-badd>+ 게시판 추가</button>';
+  $('#boards').innerHTML = h;
+}
+const boardName = (id) => S.boards.find((b) => b.id === id)?.name || '';
+async function reloadBoards() { S.boards = await api.listBoards(); S.boardsMissing = false; }
+async function boardAdd() {
+  const name = (prompt('새 게시판 이름 (40자까지)') || '').trim().slice(0, 40);
+  if (!name) return;
+  try {
+    const b = await api.saveBoard({ name, sort: Math.max(0, ...S.boards.map((x) => x.sort || 0)) + 1 });
+    await reloadBoards(); S.board = b.id; S.day = ''; render(); toast('게시판을 만들었어요');
+  } catch (e) { toast(niceError(e)); }
+}
+async function boardEdit(id) {
+  const b = S.boards.find((x) => x.id === id); if (!b) return;
+  const name = (prompt('게시판 이름', b.name) || '').trim().slice(0, 40);
+  if (!name || name === b.name) return;
+  try { await api.saveBoard({ name }, id); await reloadBoards(); render(); refreshOpen(); toast('이름을 바꿨어요'); } catch (e) { toast(niceError(e)); }
+}
+async function boardDel(id) {
+  const b = S.boards.find((x) => x.id === id); if (!b) return;
+  if (!confirm(`'${b.name}' 게시판을 지울까요?\n안에 있던 자료는 지워지지 않고 '미분류'로 옮겨져요.`)) return;
+  try { await api.deleteBoard(id); if (S.board === id) S.board = ''; await reload(); toast('게시판을 지웠어요'); } catch (e) { toast(niceError(e)); }
+}
+async function boardUp(id) {
+  const list = [...S.boards], i = list.findIndex((x) => x.id === id);
+  if (i < 1) return;
+  [list[i - 1], list[i]] = [list[i], list[i - 1]];
+  try {
+    await Promise.all(list.map((b, k) => (b.sort === k + 1 ? null : api.saveBoard({ sort: k + 1 }, b.id))));
+    await reloadBoards(); render();
+  } catch (e) { toast(niceError(e)); }
+}
+
+// ── 오른쪽 달력 ──
+const WD = ['일', '월', '화', '수', '목', '금', '토'];
+const p2 = (n) => String(n).padStart(2, '0');
+const ymd = (d) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
+function fmtDay(k, short = false) {
+  const [y, m, d] = k.split('-').map(Number);
+  const w = WD[new Date(y, m - 1, d).getDay()];
+  return short ? `${m}월 ${d}일 (${w})` : `${y}년 ${m}월 ${d}일 (${w})`;
+}
+function renderCal() {
+  const y = S.calY, m = S.calM;
+  const cnt = {};
+  for (const it of filtered()) if (it.item_date) cnt[it.item_date] = (cnt[it.item_date] || 0) + 1;
+  const td = today();
+  const first = new Date(y, m, 1);
+  const start = new Date(y, m, 1 - first.getDay());
+  const weeks = Math.ceil((first.getDay() + new Date(y, m + 1, 0).getDate()) / 7);
+  let cells = '';
+  for (let i = 0; i < weeks * 7; i++) {
+    const d = new Date(start); d.setDate(start.getDate() + i);
+    const k = ymd(d), n = cnt[k] || 0, wd = d.getDay();
+    cells += `<button class="cd${d.getMonth() !== m ? ' out' : ''}${n ? ' has' : ''}${k === S.day ? ' sel' : ''}${k === td ? ' today' : ''}${wd === 0 ? ' sun' : ''}${wd === 6 ? ' sat' : ''}" data-day="${k}" aria-label="${fmtDay(k)}${n ? ` 자료 ${n}개` : ''}"${k === S.day ? ' aria-pressed="true"' : ''}><span>${d.getDate()}</span>${n ? `<i>${n}</i>` : ''}</button>`;
+  }
+  const ym = `${y}-${p2(m + 1)}-`;
+  const monthN = Object.entries(cnt).filter(([k]) => k.startsWith(ym)).reduce((a, [, n]) => a + n, 0);
+  const years = Object.keys(cnt).map((k) => +k.slice(0, 4));
+  const y0 = Math.min(y, new Date().getFullYear(), ...years) - 1, y1 = Math.max(y, new Date().getFullYear(), ...years) + 1;
+  let ys = ''; for (let k = y0; k <= y1; k++) ys += `<option value="${k}"${k === y ? ' selected' : ''}>${k}년</option>`;
+  let ms = ''; for (let k = 0; k < 12; k++) ms += `<option value="${k}"${k === m ? ' selected' : ''}>${k + 1}월</option>`;
+  $('#cal').innerHTML = `
+    <div class="cal-head">
+      <button class="cal-nav" data-cal="prev" aria-label="이전 달">‹</button>
+      <select id="cal-y" aria-label="년">${ys}</select><select id="cal-m" aria-label="월">${ms}</select>
+      <button class="cal-nav" data-cal="next" aria-label="다음 달">›</button>
+    </div>
+    <div class="cal-tools"><span>이 달 자료 ${monthN}개</span><button class="linkbtn" data-cal="today">오늘로</button></div>
+    <div class="cal-grid">${WD.map((w, i) => `<span class="wd${i === 0 ? ' sun' : ''}${i === 6 ? ' sat' : ''}">${w}</span>`).join('')}${cells}</div>
+    ${S.day ? `<div class="cal-sel"><b>${fmtDay(S.day, true)}</b> 자료 ${cnt[S.day] || 0}개<button class="linkbtn" data-cal="clear">선택 해제</button></div>`
+    : '<p class="cal-hint">날짜를 누르면 그날 자료가 맨 위에 모여요.</p>'}`;
+  $('#cal-toggle').textContent = S.day ? `달력 · ${fmtDay(S.day, true)}` : '달력';
+}
+function calAction(a) {
+  if (a === 'prev' || a === 'next') {
+    const d = new Date(S.calY, S.calM + (a === 'prev' ? -1 : 1), 1);
+    S.calY = d.getFullYear(); S.calM = d.getMonth(); renderCal(); return;
+  }
+  if (a === 'today') { const d = new Date(); S.calY = d.getFullYear(); S.calM = d.getMonth(); renderCal(); return; }
+  if (a === 'clear') { S.day = ''; renderGrid(); }
+}
+function pickDay(k) {
+  S.day = S.day === k ? '' : k;
+  if (S.day) { const [y, m] = k.split('-').map(Number); S.calY = y; S.calM = m - 1; }
+  renderGrid();
+  if (S.day) $('#grid').scrollIntoView({ block: 'start', behavior: 'smooth' });
+}
+// 날짜를 골랐으면 그날 자료를 맨 위에, 나머지는 아래에 따로 보여 줘요.
+function ordered() {
+  const list = sorted(filtered());
+  if (!S.day) return { top: null, rest: list, all: list };
+  const top = list.filter((it) => it.item_date === S.day);
+  const rest = list.filter((it) => it.item_date !== S.day);
+  return { top, rest, all: [...top, ...rest] };
+}
 
 function renderFilters() {
   const cnt = { all: S.items.length };
@@ -480,17 +630,23 @@ function renderGrid() {
   document.body.dataset.size = S.size;
   $('#size').value = S.size;
   $('#size-label').textContent = SIZES[S.size];
-  const list = sorted(filtered());
+  const { top, rest, all: list } = ordered();
   const grid = $('#grid');
+  stopMediaIn(grid);
   S.playing = null; // 목록을 다시 그리면 바로 재생 중이던 영상은 멈춰요.
   grid.className = S.size === 0 ? 'grid list' : 'grid';
   if (!S.items.length) {
     grid.innerHTML = `<div class="empty"><p>아직 등록된 자료가 없어요.</p>${S.owner ? '<p>오른쪽 위 <b>+ 자료 추가</b>를 누르거나 파일을 화면에 끌어다 놓으세요.</p>' : ''}</div>`;
+  } else if (top) {
+    grid.innerHTML = `<div class="sec sec-day"><b>${fmtDay(S.day)}</b><span>${top.length}개</span><button class="linkbtn" data-cal="clear">선택 해제</button></div>`
+      + (top.length ? top.map(cardHTML).join('') : '<div class="sec-empty">이 날짜의 자료가 없어요.</div>')
+      + (rest.length ? `<div class="sec sec-rest"><b>다른 날짜</b><span>${rest.length}개</span></div>` + rest.map(cardHTML).join('') : '');
   } else if (!list.length) {
     grid.innerHTML = `<div class="empty"><p>조건에 맞는 자료가 없어요.</p></div>`;
   } else {
     grid.innerHTML = list.map(cardHTML).join('');
   }
+  renderCal();
   $('#count').textContent = list.length === S.items.length ? `자료 ${S.items.length}개` : `자료 ${list.length} / ${S.items.length}개`;
 }
 
@@ -502,13 +658,16 @@ function renderOwner() {
 async function reload() {
   try {
     let driveErr = '';
-    const [items, counts, gfiles] = await Promise.all([
+    const [items, counts, gfiles, boards] = await Promise.all([
       api.listItems(),
       api.commentCounts().catch(() => ({})),
       driveFolderFiles().catch((e) => { driveErr = niceError(e); return []; }),
+      api.listBoards().then((b) => { S.boardsMissing = false; return b || []; }).catch(() => { S.boardsMissing = true; return []; }),
     ]);
+    S.boards = boards;
     // 이미 서재에 등록한 드라이브 영상은 한 번만 보여요.
     const registered = new Set((items || []).filter((x) => x.kind === 'drive').map((x) => driveId(x.url)).filter(Boolean));
+    S.driveMeta = Object.fromEntries(gfiles.map((f) => [f.id, { w: f.videoMediaMetadata?.width, h: f.videoMediaMetadata?.height }]));
     S.items = [...(items || []), ...gfiles.filter((f) => !registered.has(f.id)).map(driveItem)];
     S.counts = counts || {};
     $('#status').textContent = driveErr ? '드라이브 폴더 영상을 불러오지 못했어요: ' + driveErr : '';
@@ -518,6 +677,61 @@ async function reload() {
   render();
 }
 
+// ───────────────────────── 플레이어 ─────────────────────────
+// 영상 비율(세로 영상은 세로로 크게). 드라이브 영상은 드라이브가 알려 준 크기를 써요.
+function arOf(it) {
+  const d = it.kind === 'drive' ? S.driveMeta[driveId(it.url)] : null;
+  const w = it.w || d?.w, h = it.h || d?.h;
+  return w && h ? `${w} / ${h}` : '16 / 9';
+}
+const SPIN = '<div class="spin" aria-live="polite"><i></i><span>영상 불러오는 중…</span></div>';
+function frameHTML(src, it, allow, ref = '') {
+  return `<div class="stage"><div class="pl" style="--ar:16 / 9"><iframe src="${esc(src)}" title="${esc(it.title)}" allow="${allow}" allowfullscreen${ref ? ` referrerpolicy="${ref}"` : ''}></iframe>${SPIN}</div></div>`;
+}
+function driveFrameHTML(d, it) {
+  return `<div class="stage"><div class="pl" style="--ar:${arOf(it)}"><iframe src="https://drive.google.com/file/d/${d}/preview" title="${esc(it.title)}" allow="autoplay; fullscreen" allowfullscreen></iframe>${SPIN}</div></div>`;
+}
+function videoHTML(src, it, driveFallback = '') {
+  const poster = thumbUrl(it);
+  return `<div class="stage"><div class="pl" style="--ar:${arOf(it)}"${driveFallback ? ` data-drive="${esc(driveFallback)}"` : ''}><video src="${esc(src)}" controls autoplay playsinline preload="auto"${poster ? ` poster="${esc(poster)}"` : ''}></video>${SPIN}</div></div>`;
+}
+// 로딩 표시를 붙이고, 드라이브 영상을 바로 재생하지 못하면 드라이브 플레이어로 바꿔요.
+function wirePlayers(root) {
+  root.querySelectorAll('.pl:not([data-wired])').forEach((pl) => {
+    pl.dataset.wired = '1';
+    const spin = (on) => pl.classList.toggle('loading', on);
+    spin(true);
+    const fr = pl.querySelector('iframe');
+    if (fr) { fr.addEventListener('load', () => spin(false), { once: true }); setTimeout(() => spin(false), 12000); return; }
+    const v = pl.querySelector('video'); if (!v) return;
+    let fellBack = false;
+    const fallback = () => {
+      const d = pl.dataset.drive;
+      if (fellBack || !d || !pl.isConnected) { spin(false); return; }
+      fellBack = true;
+      const it = { title: v.title || '영상', kind: 'drive', url: `https://drive.google.com/file/d/${d}/view` };
+      const tmp = document.createElement('div'); tmp.innerHTML = driveFrameHTML(d, it);
+      const np = tmp.querySelector('.pl');
+      np.insertAdjacentHTML('beforeend', '<p class="pl-note">이 브라우저에서 바로 재생이 안 돼서 드라이브 플레이어로 열었어요. ▶를 눌러 주세요.</p>');
+      pl.replaceWith(np); wirePlayers(np.parentElement);
+    };
+    let started = false;
+    const timer = setTimeout(() => { if (!started) fallback(); }, 15000);
+    v.addEventListener('loadedmetadata', () => {
+      started = true; clearTimeout(timer);
+      if (v.videoWidth && v.videoHeight) pl.style.setProperty('--ar', `${v.videoWidth} / ${v.videoHeight}`);
+    });
+    ['waiting', 'seeking', 'loadstart'].forEach((e) => v.addEventListener(e, () => spin(true)));
+    ['playing', 'canplay', 'pause', 'ended'].forEach((e) => v.addEventListener(e, () => spin(false)));
+    v.addEventListener('error', () => { clearTimeout(timer); fallback(); });
+    // 영상 형식 문제(예: 일부 브라우저의 HEVC)는 소리만 나고 화면이 안 나올 수 있어요.
+    v.addEventListener('loadeddata', () => { if (pl.dataset.drive && v.videoWidth === 0) fallback(); });
+  });
+}
+function stopMediaIn(root) {
+  root?.querySelectorAll('video').forEach((v) => { try { v.pause(); v.removeAttribute('src'); v.load(); } catch { /* */ } });
+}
+
 // ───────────────────────── 보기 화면 ─────────────────────────
 function playerHTML(it) {
   const src = mediaSrc(it);
@@ -525,19 +739,20 @@ function playerHTML(it) {
     case 'youtube': {
       const y = ytInfo(it.url); if (!y) break;
       const q = `autoplay=1&rel=0&playsinline=1${y.start ? '&start=' + y.start : ''}`;
-      return `<div class="frame"><iframe src="https://www.youtube.com/embed/${y.id}?${q}" title="${esc(it.title)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>`;
+      return frameHTML(`https://www.youtube.com/embed/${y.id}?${q}`, it, 'autoplay; encrypted-media; picture-in-picture; fullscreen', 'strict-origin-when-cross-origin');
     }
     case 'vimeo': {
       const v = vimeoId(it.url); if (!v) break;
-      return `<div class="frame"><iframe src="https://player.vimeo.com/video/${v}?autoplay=1" title="${esc(it.title)}" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen></iframe></div>`;
+      return frameHTML(`https://player.vimeo.com/video/${v}?autoplay=1`, it, 'autoplay; fullscreen; picture-in-picture');
     }
     case 'drive': {
       const d = driveId(it.url); if (!d) break;
-      return `<div class="frame"><iframe src="https://drive.google.com/file/d/${d}/preview" title="${esc(it.title)}" allow="autoplay; fullscreen" allowfullscreen></iframe></div>`;
+      if (DRIVE_KEY) return videoHTML(driveStream(d), it, d);
+      return driveFrameHTML(d, it);
     }
     case 'video':
       if (!src) break;
-      return `<div class="vid"><video src="${esc(src)}" controls autoplay playsinline preload="metadata"${it.cover_path ? ` poster="${esc(pub(it.cover_path))}"` : ''}></video></div>`;
+      return videoHTML(src, it);
     case 'image':
       if (!src) break;
       return `<div class="pic"><a href="${esc(src)}" target="_blank" rel="noopener"><img src="${esc(src)}" alt="${esc(it.title)}"></a></div>`;
@@ -568,7 +783,7 @@ function viewerHTML(it) {
   const tags = it.tags || [];
   return `${playerHTML(it)}
   <div class="vinfo">
-    <div class="vmeta"><span class="v-no">${noLabel(it)}</span><span class="v-kind k-${k.group}">${k.label}</span>${it.item_date ? `<span>${fmtDate(it.item_date)}</span>` : ''}${it.collection ? `<button class="v-coll" data-coll="${esc(it.collection)}">${esc(it.collection)}</button>` : ''}</div>
+    <div class="vmeta"><span class="v-no">${noLabel(it)}</span><span class="v-kind k-${k.group}">${k.label}</span>${it.item_date ? `<span>${fmtDate(it.item_date)}</span>` : ''}${boardName(it.board_id) ? `<button class="v-coll" data-board="${esc(it.board_id)}">${esc(boardName(it.board_id))}</button>` : ''}${it.collection ? `<button class="v-coll" data-coll="${esc(it.collection)}">${esc(it.collection)}</button>` : ''}</div>
     <h2 class="vtitle">${esc(it.title)}</h2>
     ${tags.length ? `<div class="vtags">${tags.map((t) => `<button class="tag" data-tag="${esc(t)}">#${esc(t)}</button>`).join('')}</div>` : ''}
     <div class="vactions">
@@ -593,7 +808,7 @@ function viewerHTML(it) {
 }
 
 function navList() {
-  const f = sorted(filtered());
+  const f = ordered().all;
   return f.some((x) => x.id === S.open) ? f : sorted(S.items);
 }
 function showViewer(it) {
@@ -603,7 +818,9 @@ function showViewer(it) {
   $('#vpos').textContent = i >= 0 ? `${i + 1} / ${list.length}` : '';
   $('#viewer [data-act="prev"]').disabled = i <= 0;
   $('#viewer [data-act="next"]').disabled = i < 0 || i >= list.length - 1;
+  stopMediaIn($('#vbody'));
   $('#vbody').innerHTML = viewerHTML(it);
+  wirePlayers($('#vbody'));
   $('#viewer').hidden = false;
   document.body.classList.add('lock');
   $('#viewer .sheet').scrollTop = 0;
@@ -612,6 +829,7 @@ function showViewer(it) {
 }
 function hideViewer() {
   if ($('#viewer').hidden) return;
+  stopMediaIn($('#vbody'));
   $('#vbody').innerHTML = ''; // 재생 멈춤
   $('#viewer').hidden = true;
   document.body.classList.remove('lock');
@@ -769,6 +987,7 @@ function setEdFile(file) {
 function openEditor(item = null, file = null, preset = null) {
   S.ed = { item, file: null, cover: null, removeCover: false, dropFile: false, busy: false };
   const it = item || preset || {};
+  const edBoard = item ? (it.board_id || '') : (S.board && S.board !== 'none' ? S.board : '');
   $('#editor').innerHTML = `
   <form id="edform" class="sheet ed-sheet" novalidate>
     <div class="ed-head"><h2>${item ? `자료 수정 <small>No.${pad(it.no)}</small>` : '자료 추가'}</h2><button type="button" class="xbtn" data-ed="cancel" aria-label="닫기">✕</button></div>
@@ -784,7 +1003,9 @@ function openEditor(item = null, file = null, preset = null) {
     <div id="ed-kind" class="ed-kind"></div>
     <label class="fld"><span>제목 *</span><input name="title" maxlength="200" required value="${esc(it.title || '')}"></label>
     <label class="fld"><span>게시글</span><textarea name="body" rows="7" maxlength="20000" placeholder="설명, 기록, 참고 링크를 자유롭게 적어 주세요. 주소는 자동으로 링크가 돼요.">${esc(it.body || '')}</textarea></label>
-    <div class="fld2">
+    <div class="fld3">
+      <label class="fld"><span>게시판</span><select name="board"${S.boardsMissing ? ' disabled title="supabase_boards.sql을 실행하면 쓸 수 있어요"' : ''}>
+        <option value="">미분류</option>${S.boards.map((b) => `<option value="${esc(b.id)}"${b.id === edBoard ? ' selected' : ''}>${esc(b.name)}</option>`).join('')}</select></label>
       <label class="fld"><span>컬렉션</span><input name="collection" list="coll-list" maxlength="60" value="${esc(it.collection || '')}"></label>
       <label class="fld"><span>날짜</span><input name="item_date" type="date" value="${esc(it.item_date || (item ? '' : today()))}"></label>
     </div>
@@ -883,6 +1104,7 @@ async function saveEditor() {
       collection: f.collection.value.trim(),
       tags: parseTags(f.tags.value),
       item_date: f.item_date.value || null,
+      ...(S.boardsMissing ? {} : { board_id: f.board.value || null }),
     };
     const saved = await api.saveItem(row, ed.item?.id);
     api.removeFiles(toRemove.filter((p) => !uploaded.includes(p))).catch(() => { });
@@ -964,9 +1186,31 @@ function bindUI() {
   $('#grid').addEventListener('click', (e) => {
     const c = e.target.closest('[data-id]'); const it = c && byId(c.dataset.id);
     if (!it) return;
-    if (e.target.closest('[data-play]')) playInline(c, it);
+    if (e.target.closest('[data-stop]')) stopInline();
+    else if (e.target.closest('[data-play]')) playInline(c, it);
     else if (e.target.closest('[data-open]')) openItem(it);
   });
+  $('#grid').addEventListener('click', (e) => { const a = e.target.closest('[data-cal]'); if (a) calAction(a.dataset.cal); });
+  $('#boards').addEventListener('click', (e) => {
+    const t = e.target;
+    const b = t.closest('[data-board]');
+    if (b) { S.board = b.dataset.board; render(); if (innerWidth <= 1000) $('#grid').scrollIntoView({ block: 'start', behavior: 'smooth' }); return; }
+    if (t.closest('[data-badd]')) { boardAdd(); return; }
+    const up = t.closest('[data-bup]'); if (up) { boardUp(up.dataset.bup); return; }
+    const ed = t.closest('[data-bedit]'); if (ed) { boardEdit(ed.dataset.bedit); return; }
+    const del = t.closest('[data-bdel]'); if (del) boardDel(del.dataset.bdel);
+  });
+  $('#cal').addEventListener('click', (e) => {
+    const a = e.target.closest('[data-cal]'); if (a) { calAction(a.dataset.cal); return; }
+    const d = e.target.closest('[data-day]'); if (d) pickDay(d.dataset.day);
+  });
+  $('#cal').addEventListener('change', (e) => {
+    if (e.target.id === 'cal-y') S.calY = +e.target.value;
+    else if (e.target.id === 'cal-m') S.calM = +e.target.value;
+    else return;
+    renderCal();
+  });
+  $('#cal-toggle').addEventListener('click', () => $('#cal-side').classList.toggle('open'));
   $('#btn-add').addEventListener('click', () => openEditor());
   $('#btn-login').addEventListener('click', () => (S.owner ? logout() : openLogin()));
 
@@ -989,6 +1233,8 @@ function bindUI() {
     if (t) { S.tag = t.dataset.tag; S.kind = 'all'; S.collection = ''; closeViewer(); render(); return; }
     const c = e.target.closest('[data-coll]');
     if (c) { S.collection = c.dataset.coll; S.kind = 'all'; S.tag = ''; closeViewer(); render(); return; }
+    const bd = e.target.closest('[data-board]');
+    if (bd) { S.board = bd.dataset.board; S.day = ''; closeViewer(); render(); return; }
     const d = e.target.closest('[data-cdel]');
     if (d) deleteComment(d.dataset.cdel);
   });
