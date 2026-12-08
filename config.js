@@ -11,5 +11,13 @@ export const SUPABASE_URL = 'https://qqwawhvvligwuendyoci.supabase.co';
 // ※ secret key / service_role key는 절대 넣지 마세요.
 export const SUPABASE_KEY = 'sb_publishable_t12WzCjtku-dN3ijbcqsnA_s1iZ7H78';
 
+// ── 구글 드라이브 폴더 연동 (선택) ──
+// 이 폴더에 영상을 올리면 사이트에 자동으로 보이고 바로 재생돼요. 두 칸 중 하나라도 비우면 꺼져요.
+// 폴더는 '링크가 있는 모든 사용자(뷰어)'로 공유해 주세요. 방법은 README.md 참고.
+// API 키: Google Cloud에서 만든 키. 반드시 '웹사이트 제한(bright7299.github.io)'과 'Google Drive API만'으로 제한해요.
+export const DRIVE_API_KEY = 'AIzaSyB5l7DMULIhF-540b9k2Vij82Nk5XZ1S5U';
+// 폴더 주소를 그대로 붙여 넣어도 돼요. 예: 'https://drive.google.com/drive/folders/1AbC…'
+export const DRIVE_FOLDER = 'https://drive.google.com/drive/folders/1uB-VQlpdK9Qn-jKuLRqvPDu5OF0BK80x';
+
 // 사이트 이름
 export const SITE_TITLE = '형빈 저장소';

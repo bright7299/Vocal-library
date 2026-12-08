@@ -5,6 +5,13 @@ const SUPABASE_URL = String(CFG.SUPABASE_URL || '').trim();
 const SUPABASE_KEY = String(CFG.SUPABASE_KEY || '').trim();
 const SITE_TITLE = String(CFG.SITE_TITLE || '미디어 서재');
 const DEMO = !SUPABASE_URL || !SUPABASE_KEY;
+const DRIVE_KEY = String(CFG.DRIVE_API_KEY || '').trim();
+const DRIVE_FOLDER = (() => {
+  const s = String(CFG.DRIVE_FOLDER || '').trim();
+  const m = s.match(/\/folders\/([\w-]{10,})/) || s.match(/[?&]id=([\w-]{10,})/) || s.match(/^([\w-]{10,})$/);
+  return m ? m[1] : '';
+})();
+const DRIVE_ON = !!(DRIVE_KEY && DRIVE_FOLDER);
 const BUCKET = 'media';
 const MAX_FILE = 50 * 1024 * 1024; // Supabase 무료 요금제 파일 1개 한도
 
@@ -278,6 +285,49 @@ function demoBackend() {
   };
 }
 
+// ───────────────────────── 구글 드라이브 폴더 ─────────────────────────
+// config.js에 적은 드라이브 폴더의 영상을 읽어 와요. 폴더는 '링크가 있는 모든 사용자'로 공유돼 있어야 해요.
+async function driveFolderFiles() {
+  if (!DRIVE_ON) return [];
+  const out = [];
+  let page = '';
+  do {
+    const p = new URLSearchParams({
+      q: `'${DRIVE_FOLDER}' in parents and trashed = false and mimeType contains 'video/'`,
+      fields: 'nextPageToken,files(id,name,createdTime,modifiedTime,size,thumbnailLink)',
+      pageSize: '1000', orderBy: 'createdTime desc', key: DRIVE_KEY,
+      supportsAllDrives: 'true', includeItemsFromAllDrives: 'true',
+    });
+    if (page) p.set('pageToken', page);
+    const r = await fetch('https://www.googleapis.com/drive/v3/files?' + p);
+    if (!r.ok) {
+      let m = ''; try { m = (await r.json()).error?.message || ''; } catch { /* */ }
+      throw new Error(`드라이브 응답 ${r.status}${m ? ' · ' + m : ''}`);
+    }
+    const j = await r.json();
+    out.push(...(j.files || []));
+    page = j.nextPageToken || '';
+  } while (page && out.length < 5000);
+  return out;
+}
+function localDate(t) {
+  const d = new Date(t); if (isNaN(d)) return null;
+  d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+  return d.toISOString().slice(0, 10);
+}
+// 아직 서재에 등록하지 않은 드라이브 영상은 '드라이브 폴더' 자료로 보여 줘요. (DB에는 없음)
+function driveItem(f) {
+  const t = f.createdTime || f.modifiedTime || new Date().toISOString();
+  return {
+    id: 'gd:' + f.id, gd: f.id, virtual: true, kind: 'drive',
+    url: `https://drive.google.com/file/d/${f.id}/view`,
+    title: (f.name || '').replace(/\.[^.]+$/, '') || f.name || '제목 없음',
+    body: '', collection: '', tags: [], item_date: localDate(t), created_at: t,
+    file_size: Number(f.size) || null,
+    thumb: f.thumbnailLink ? f.thumbnailLink.replace(/=s\d+$/, '=s800') : '',
+  };
+}
+
 // ───────────────────────── 상태 ─────────────────────────
 let api;
 const S = {
@@ -290,6 +340,9 @@ const S = {
 if (!localStorage.getItem('lib-size')) S.size = 2;
 
 const byId = (id) => S.items.find((x) => x.id === id);
+const noLabel = (it) => (it.virtual ? '드라이브 폴더' : 'No.' + pad(it.no));
+const hashOf = (it) => (it.virtual ? '#/d/' + it.gd : '#/' + it.no);
+const timeOf = (it) => Date.parse(it.created_at) || 0;
 const pub = (p) => (p ? api.publicUrl(p) : '');
 function mediaSrc(it) {
   if (it.file_path) return pub(it.file_path);
@@ -299,6 +352,7 @@ function mediaSrc(it) {
 function thumbUrl(it) {
   if (it.cover_path) return pub(it.cover_path);
   if (it.kind === 'youtube') { const y = ytInfo(it.url); if (y) return `https://i.ytimg.com/vi/${y.id}/hqdefault.jpg`; }
+  if (it.thumb) return it.thumb;
   if (it.kind === 'drive') { const d = driveId(it.url); if (d) return `https://drive.google.com/thumbnail?id=${d}&sz=w800`; }
   if (it.kind === 'image') return mediaSrc(it);
   return '';
@@ -314,7 +368,7 @@ function filtered() {
     if (S.collection && (it.collection || '') !== S.collection) return false;
     if (S.tag && !(it.tags || []).includes(S.tag)) return false;
     if (q) {
-      const hay = [it.title, it.body, it.collection, (it.tags || []).join(' '), it.file_name, 'no.' + it.no, 'no.' + pad(it.no)].join(' ').toLowerCase();
+      const hay = [it.title, it.body, it.collection, (it.tags || []).join(' '), it.file_name, it.virtual ? '드라이브' : 'no.' + it.no + ' no.' + pad(it.no)].join(' ').toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -322,16 +376,17 @@ function filtered() {
 }
 function sorted(list) {
   const a = [...list], d = (x) => x.item_date || '';
-  if (S.sort === 'date') a.sort((x, y) => d(y).localeCompare(d(x)) || y.no - x.no);
-  else if (S.sort === 'old') a.sort((x, y) => (d(x) || '9999').localeCompare(d(y) || '9999') || x.no - y.no);
+  const t = (x, y) => timeOf(y) - timeOf(x) || (y.no || 0) - (x.no || 0);
+  if (S.sort === 'date') a.sort((x, y) => d(y).localeCompare(d(x)) || t(x, y));
+  else if (S.sort === 'old') a.sort((x, y) => (d(x) || '9999').localeCompare(d(y) || '9999') || t(y, x));
   else if (S.sort === 'title') a.sort((x, y) => String(x.title).localeCompare(String(y.title), 'ko'));
-  else a.sort((x, y) => y.no - x.no);
+  else a.sort(t);
   return a;
 }
 
 function thumbHTML(it) {
   const u = thumbUrl(it);
-  if (u) return `<img src="${esc(u)}" alt="" loading="lazy" decoding="async" data-fb>`;
+  if (u) return `<img src="${esc(u)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-fb>`;
   if (it.kind === 'video') { const s = mediaSrc(it); if (s) return `<video src="${esc(s)}#t=0.5" preload="metadata" muted playsinline tabindex="-1"></video>`; }
   return phHTML(it);
 }
@@ -352,7 +407,7 @@ function cardHTML(it) {
     return `<div class="row" data-id="${it.id}">
       ${canPlay ? `<button class="r-play" data-play aria-label="여기서 재생: ${esc(it.title)}">${PLAY}</button>` : '<span class="r-sp"></span>'}
       <button class="r-main" data-open>
-        <span class="r-no">No.${pad(it.no)}</span>
+        <span class="r-no">${noLabel(it)}</span>
         <span class="r-kind k-${k.group}">${k.label}</span>
         <span class="r-title">${esc(it.title)}</span>
         <span class="r-coll">${esc(it.collection || '')}</span>
@@ -364,7 +419,7 @@ function cardHTML(it) {
     <button class="thumb" ${canPlay ? `data-play aria-label="여기서 재생: ${esc(it.title)}"` : `data-open aria-label="${esc(it.title)} 열기"`}>${thumbHTML(it)}${canPlay ? `<span class="play">${PLAY}</span>` : ''}<span class="badge-kind">${k.label}</span></button>
     <button class="cmeta" data-open>
       <span class="ctitle">${esc(it.title)}</span>
-      <span class="csub"><span>No.${pad(it.no)}</span>${it.item_date ? `<span>${fmtDate(it.item_date)}</span>` : ''}${it.collection ? `<span>${esc(it.collection)}</span>` : ''}${cm}</span>
+      <span class="csub"><span>${noLabel(it)}</span>${it.item_date ? `<span>${fmtDate(it.item_date)}</span>` : ''}${it.collection ? `<span>${esc(it.collection)}</span>` : ''}${cm}</span>
     </button></article>`;
 }
 
@@ -446,9 +501,17 @@ function renderOwner() {
 
 async function reload() {
   try {
-    const [items, counts] = await Promise.all([api.listItems(), api.commentCounts().catch(() => ({}))]);
-    S.items = items || []; S.counts = counts || {};
-    $('#status').textContent = '';
+    let driveErr = '';
+    const [items, counts, gfiles] = await Promise.all([
+      api.listItems(),
+      api.commentCounts().catch(() => ({})),
+      driveFolderFiles().catch((e) => { driveErr = niceError(e); return []; }),
+    ]);
+    // 이미 서재에 등록한 드라이브 영상은 한 번만 보여요.
+    const registered = new Set((items || []).filter((x) => x.kind === 'drive').map((x) => driveId(x.url)).filter(Boolean));
+    S.items = [...(items || []), ...gfiles.filter((f) => !registered.has(f.id)).map(driveItem)];
+    S.counts = counts || {};
+    $('#status').textContent = driveErr ? '드라이브 폴더 영상을 불러오지 못했어요: ' + driveErr : '';
   } catch (e) {
     $('#status').textContent = '자료를 불러오지 못했어요: ' + niceError(e);
   }
@@ -505,18 +568,19 @@ function viewerHTML(it) {
   const tags = it.tags || [];
   return `${playerHTML(it)}
   <div class="vinfo">
-    <div class="vmeta"><span class="v-no">No.${pad(it.no)}</span><span class="v-kind k-${k.group}">${k.label}</span>${it.item_date ? `<span>${fmtDate(it.item_date)}</span>` : ''}${it.collection ? `<button class="v-coll" data-coll="${esc(it.collection)}">${esc(it.collection)}</button>` : ''}</div>
+    <div class="vmeta"><span class="v-no">${noLabel(it)}</span><span class="v-kind k-${k.group}">${k.label}</span>${it.item_date ? `<span>${fmtDate(it.item_date)}</span>` : ''}${it.collection ? `<button class="v-coll" data-coll="${esc(it.collection)}">${esc(it.collection)}</button>` : ''}</div>
     <h2 class="vtitle">${esc(it.title)}</h2>
     ${tags.length ? `<div class="vtags">${tags.map((t) => `<button class="tag" data-tag="${esc(t)}">#${esc(t)}</button>`).join('')}</div>` : ''}
     <div class="vactions">
       <button class="btn" data-act="copy">링크 복사</button>
       ${orig ? `<a class="btn" href="${esc(orig)}" target="_blank" rel="noopener noreferrer">원본 열기 ↗</a>` : ''}
       ${it.file_path && src ? `<a class="btn" href="${esc(src)}" target="_blank" rel="noopener">파일 열기${it.file_size ? ` · ${fmtSize(it.file_size)}` : ''}</a>` : ''}
-      ${S.owner ? `<span class="grow"></span><button class="btn" data-act="edit">수정</button><button class="btn danger" data-act="delete">삭제</button>` : ''}
+      ${S.owner && it.virtual ? `<span class="grow"></span><button class="btn primary" data-act="register">서재에 등록</button>` : ''}
+      ${S.owner && !it.virtual ? `<span class="grow"></span><button class="btn" data-act="edit">수정</button><button class="btn danger" data-act="delete">삭제</button>` : ''}
     </div>
     ${it.body ? `<div class="post">${linkify(it.body)}</div>` : ''}
   </div>
-  <section class="comments">
+  ${it.virtual ? `<section class="comments"><ul class="c-list"><li class="c-empty">구글 드라이브 폴더에서 자동으로 불러온 영상이에요. ${S.owner ? '<b>서재에 등록</b>을 누르면 게시글을 쓰고 댓글을 받을 수 있어요.' : '게시자가 서재에 등록하면 댓글을 남길 수 있어요.'}</li></ul></section>` : `<section class="comments">
     <h3>댓글 <span id="c-count"></span></h3>
     <ul id="c-list" class="c-list"><li class="c-empty">불러오는 중…</li></ul>
     <form id="c-form" class="c-form" autocomplete="off">
@@ -525,7 +589,7 @@ function viewerHTML(it) {
       <input name="website" class="hp" tabindex="-1" aria-hidden="true">
       <div class="c-foot"><span class="c-msg" id="c-msg"></span><button class="btn primary" type="submit">댓글 등록</button></div>
     </form>
-  </section>`;
+  </section>`}`;
 }
 
 function navList() {
@@ -544,7 +608,7 @@ function showViewer(it) {
   document.body.classList.add('lock');
   $('#viewer .sheet').scrollTop = 0;
   document.title = `${it.title} · ${SITE_TITLE}`;
-  loadComments(it.id);
+  if (!it.virtual) loadComments(it.id);
 }
 function hideViewer() {
   if ($('#viewer').hidden) return;
@@ -556,13 +620,17 @@ function hideViewer() {
 }
 function itemFromHash() {
   const m = location.hash.match(/^#\/(\d+)$/);
-  return m ? S.items.find((x) => String(x.no) === m[1]) : null;
+  if (m) return S.items.find((x) => !x.virtual && String(x.no) === m[1]) || null;
+  // 드라이브 폴더 영상 링크(#/d/파일ID). 나중에 서재에 등록해도 같은 링크로 열려요.
+  const g = location.hash.match(/^#\/d\/([\w-]{10,})$/);
+  if (g) return S.items.find((x) => x.gd === g[1]) || S.items.find((x) => x.kind === 'drive' && driveId(x.url) === g[1]) || null;
+  return null;
 }
 function syncHash() { const it = itemFromHash(); if (it) showViewer(it); else hideViewer(); }
 function openItem(it) {
   if (itemFromHash()?.id === it.id) { showViewer(it); return; }
   S.pushed = true;
-  location.hash = '#/' + it.no;
+  location.hash = hashOf(it);
 }
 function closeViewer() {
   if (S.pushed) { S.pushed = false; history.back(); return; }
@@ -573,7 +641,7 @@ function step(d) {
   const list = navList(), i = list.findIndex((x) => x.id === S.open);
   const nx = list[i + d];
   if (!nx) return;
-  history.replaceState(null, '', '#/' + nx.no);
+  history.replaceState(null, '', hashOf(nx));
   showViewer(nx);
 }
 
@@ -632,13 +700,15 @@ async function deleteComment(id) {
 }
 
 async function copyLink(it) {
-  const url = location.origin + location.pathname + '#/' + it.no;
+  const url = location.origin + location.pathname + hashOf(it);
   try { await navigator.clipboard.writeText(url); toast('링크를 복사했어요'); }
   catch { prompt('이 링크를 복사하세요', url); }
 }
 
 async function removeItem(it) {
-  if (!confirm(`'${it.title}'을(를) 삭제할까요?\n올린 파일과 댓글도 함께 지워지고 되돌릴 수 없어요.`)) return;
+  const inFolder = DRIVE_ON && it.kind === 'drive';
+  if (!confirm(`'${it.title}'을(를) 삭제할까요?\n올린 파일과 댓글도 함께 지워지고 되돌릴 수 없어요.`
+    + (inFolder ? '\n\n※ 이 영상이 드라이브 폴더에 남아 있으면 게시글·댓글 없이 다시 보여요. 사이트에서 완전히 빼려면 드라이브 폴더에서 옮기거나 지우세요.' : ''))) return;
   try {
     await api.deleteItem(it);
     closeViewer();
@@ -696,9 +766,9 @@ function setEdFile(file) {
   edUpdate();
 }
 
-function openEditor(item = null, file = null) {
+function openEditor(item = null, file = null, preset = null) {
   S.ed = { item, file: null, cover: null, removeCover: false, dropFile: false, busy: false };
-  const it = item || {};
+  const it = item || preset || {};
   $('#editor').innerHTML = `
   <form id="edform" class="sheet ed-sheet" novalidate>
     <div class="ed-head"><h2>${item ? `자료 수정 <small>No.${pad(it.no)}</small>` : '자료 추가'}</h2><button type="button" class="xbtn" data-ed="cancel" aria-label="닫기">✕</button></div>
@@ -910,8 +980,9 @@ function bindUI() {
       else if (act === 'prev') step(-1);
       else if (act === 'next') step(1);
       else if (act === 'copy' && it) copyLink(it);
-      else if (act === 'edit' && it) openEditor(it);
-      else if (act === 'delete' && it) removeItem(it);
+      else if (act === 'edit' && it && !it.virtual) openEditor(it);
+      else if (act === 'register' && it?.virtual) openEditor(null, null, { url: it.url, title: it.title, item_date: it.item_date });
+      else if (act === 'delete' && it && !it.virtual) removeItem(it);
       return;
     }
     const t = e.target.closest('[data-tag]');
