@@ -689,6 +689,7 @@ function applyDays(set, anchor) {
 // 달력 크기: 오른쪽 아래 모서리를 끌어서 조절(두 번 누르면 기본 85%). 이 브라우저에 기억해요.
 function wireCalendarResize() {
   const side = $('#cal-side'), cal = $('#cal'), grip = $('#cal-grip');
+  if (!side || !cal || !grip) return; // index.html이 예전 것이어도 나머지는 동작하게
   const DEF = 0.85;
   const wide = () => innerWidth > 1000;              // 넓은 화면은 달력이 가운데라 양쪽으로 커져요
   const base = () => (wide() ? 330 : 420);           // 100%일 때 달력 폭(px)
