@@ -1410,6 +1410,15 @@ function bindUI() {
     renderCal();
   });
   wireCalendarPick();
+  // 달력 크기 (70~120%, 이 브라우저에 기억)
+  const calZ = (v) => {
+    v = Math.min(120, Math.max(70, Math.round((+v || 85) / 5) * 5));
+    $('#cal-side').style.setProperty('--calz', v / 100);
+    $('#cal-z').value = v; $('#cal-z-label').textContent = `${v}%`;
+    return v;
+  };
+  calZ(localStorage.getItem('lib-calz') ?? 85);
+  $('#cal-z').addEventListener('input', (e) => localStorage.setItem('lib-calz', calZ(e.target.value)));
   $('#cal-toggle').addEventListener('click', () => $('#cal-side').classList.toggle('open'));
   $('#btn-add').addEventListener('click', () => openEditor());
   $('#btn-select').addEventListener('click', () => (S.sel ? endSelect() : startSelect()));
