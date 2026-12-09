@@ -499,7 +499,21 @@ function stopInline() {
   stopMediaIn(el);
   if (el && it) el.outerHTML = cardHTML(it);
 }
-// 재생할 때는 카드가 한 줄 전체로 넓어져요. (유튜브는 플레이어가 200×200보다 작으면 재생을 멈춰요)
+// 카드에서 재생할 때는 썸네일 크기 그대로 그 자리에서 재생해요.
+// 영상 왼쪽 위 버튼으로 '크게(한 줄 전체)'와 '작게(썸네일 크기)'를 오가요. 플레이어를 옮기지 않고 모양만 바꿔서 끊기지 않아요.
+// 유튜브는 플레이어가 200×200px보다 작으면 재생을 멈춰서, 작게일 때 높이만 200px까지 늘리고(위아래 검은 여백),
+// 카드 폭이 200px보다 좁으면(크기 '작게') 처음부터 크게 보여 주고 작게 버튼은 숨겨요.
+const YT_MIN = 200;
+const ZOOM_IN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>';
+const ZOOM_OUT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>';
+function setZoom(card, big) {
+  const th = card.querySelector('.thumb.playing');
+  card.classList.toggle('inplace', !big);
+  th?.classList.toggle('inplace', !big);
+  const z = card.querySelector('[data-zoom]');
+  if (z) { z.innerHTML = big ? ZOOM_OUT : ZOOM_IN; z.title = big ? '작게 보기' : '크게 보기'; z.setAttribute('aria-label', z.title); }
+  if (big) requestAnimationFrame(() => card.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
+}
 function playInline(el, it) {
   if (S.playing === it.id) return;
   stopInline();
@@ -507,15 +521,23 @@ function playInline(el, it) {
   const player = playerHTML(it);
   if (!player) { openItem(it); return; }
   S.playing = it.id;
-  const bar = `<div class="pbar"><button class="btn" data-stop>■ 재생 닫기</button><button class="btn" data-open>게시글·댓글 보기</button></div>`;
-  card.classList.add('playing');
   if (card.classList.contains('row')) {
+    const bar = `<div class="pbar"><button class="btn" data-stop>■ 재생 닫기</button><button class="btn" data-open>게시글·댓글 보기</button></div>`;
+    card.classList.add('playing');
     card.insertAdjacentHTML('beforeend', `<div class="row-player">${player}${bar}</div>`);
-  } else {
-    card.querySelector('.thumb').outerHTML = `<div class="thumb playing">${player}</div>${bar}`;
+    wirePlayers(card);
+    requestAnimationFrame(() => card.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
+    return;
   }
+  const th = card.querySelector('.thumb');
+  const yt = it.kind === 'youtube';
+  const tooSmall = yt && th.getBoundingClientRect().width < YT_MIN;
+  const zoom = tooSmall ? '' : '<button class="zoom" type="button" data-zoom></button>';
+  const bar = `<div class="pbar mini"><button class="btn" data-stop title="재생 닫기">■ 닫기</button><button class="btn" data-open title="게시글·댓글 보기">게시글·댓글</button></div>`;
+  card.classList.add('playing');
+  th.outerHTML = `<div class="thumb playing${yt ? ' yt' : ''}">${player}${zoom}</div>${bar}`;
+  setZoom(card, tooSmall);
   wirePlayers(card);
-  requestAnimationFrame(() => card.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
 }
 
 function render() { renderBoards(); renderFilters(); renderGrid(); renderOwner(); }
@@ -1303,7 +1325,8 @@ function bindUI() {
     const c = e.target.closest('[data-id]'); const it = c && byId(c.dataset.id);
     if (!it) return;
     if (S.sel) { togglePick(it.id); return; }
-    if (e.target.closest('[data-stop]')) stopInline();
+    if (e.target.closest('[data-zoom]')) setZoom(c, c.classList.contains('inplace'));
+    else if (e.target.closest('[data-stop]')) stopInline();
     else if (e.target.closest('[data-play]')) playInline(c, it);
     else if (e.target.closest('[data-open]')) openItem(it);
   });

@@ -76,17 +76,29 @@
 <div class="field" aria-hidden="true"></div>
 <button id="pet" class="pet" type="button" aria-label="펫 쓰다듬기" title="쓰다듬기"><img src="pet.webp" alt="" width="174" height="225"></button>
 <script>
-// 오른쪽 아래 펫: 누르면 콩 뛰고 하트가 떠올라요
+// 오른쪽 아래 펫: 평소엔 통통 흔들리고, 몇 초마다 스스로 동작해요. 누르면 콩 뛰고 하트가 떠올라요.
 (() => {
   const pet = document.getElementById("pet");
+  const calm = matchMedia("(prefers-reduced-motion: reduce)");
+  const acts = ["hop", "wiggle", "tilt"];
+  const play = act => {
+    pet.classList.remove(...acts); void pet.offsetWidth; pet.classList.add(act);
+  };
+  pet.addEventListener("animationend", e => {
+    if (/^pet-(hop|wiggle|tilt)$/.test(e.animationName)) pet.classList.remove(...acts);
+  });
   pet.addEventListener("click", () => {
-    pet.classList.remove("hop"); void pet.offsetWidth; pet.classList.add("hop");
+    play("hop");
     const h = document.createElement("span");
     h.className = "pet-heart"; h.textContent = "♥";
-    h.style.setProperty("--dx", (Math.random() * 36 - 18).toFixed(0) + "px");
+    h.style.setProperty("--dx", (Math.random() * 40 - 20).toFixed(0) + "px");
     pet.appendChild(h); setTimeout(() => h.remove(), 1200);
   });
-  pet.addEventListener("animationend", e => { if (e.animationName === "pet-hop") pet.classList.remove("hop"); });
+  const next = () => setTimeout(() => {
+    if (!document.hidden && !calm.matches) play(acts[Math.floor(Math.random() * acts.length)]);
+    next();
+  }, 5000 + Math.random() * 5000);
+  next();
 })();
 </script>
 <div id="selbar" class="selbar" hidden></div>
