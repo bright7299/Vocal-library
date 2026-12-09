@@ -289,7 +289,6 @@ button.thumb { border: 0; padding: 0; width: 100%; display: block; cursor: point
 /* 썸네일 크기 그대로 재생 (카드 폭·높이 유지) */
 .card.playing.inplace { grid-column: auto; }
 .thumb.playing.inplace { aspect-ratio: 16 / 9; }
-.thumb.playing.inplace.yt { min-height: 200px; } /* 유튜브는 200px보다 작으면 멈춰요 */
 .thumb.playing { position: relative; }
 .zoom {
   position: absolute; top: 8px; left: 8px; z-index: 4; width: 32px; height: 32px; padding: 0;

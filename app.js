@@ -498,11 +498,9 @@ function stopInline() {
   stopMediaIn(el);
   if (el && it) el.outerHTML = cardHTML(it);
 }
-// 카드에서 재생할 때는 썸네일 크기 그대로 그 자리에서 재생해요.
+// 카드에서 재생할 때는 썸네일 크기 그대로 그 자리에서 재생해요(자동으로 커지지 않아요).
 // 영상 왼쪽 위 버튼으로 '크게(한 줄 전체)'와 '작게(썸네일 크기)'를 오가요. 플레이어를 옮기지 않고 모양만 바꿔서 끊기지 않아요.
-// 유튜브는 플레이어가 200×200px보다 작으면 재생을 멈춰서, 작게일 때 높이만 200px까지 늘리고(위아래 검은 여백),
-// 카드 폭이 200px보다 좁으면(크기 '작게') 처음부터 크게 보여 주고 작게 버튼은 숨겨요.
-const YT_MIN = 200;
+// 참고: 유튜브·드라이브 플레이어는 200×200px보다 작으면 조작 버튼을 숨기거나 멈출 수 있어요. 그럴 땐 크게 버튼을 눌러요.
 const ZOOM_IN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>';
 const ZOOM_OUT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>';
 function setZoom(card, big) {
@@ -529,13 +527,11 @@ function playInline(el, it) {
     return;
   }
   const th = card.querySelector('.thumb');
-  const yt = it.kind === 'youtube' || it.kind === 'drive'; // 둘 다 유튜브 방식 플레이어라 200×200px보다 작으면 조작 버튼이 숨어요
-  const tooSmall = yt && th.getBoundingClientRect().width < YT_MIN;
-  const zoom = tooSmall ? '' : '<button class="zoom" type="button" data-zoom></button>';
+  const zoom = '<button class="zoom" type="button" data-zoom></button>';
   const bar = `<div class="pbar mini"><button class="btn" data-stop title="재생 닫기">■ 닫기</button><button class="btn" data-open title="게시글·댓글 보기">게시글·댓글</button></div>`;
   card.classList.add('playing');
-  th.outerHTML = `<div class="thumb playing${yt ? ' yt' : ''}">${player}${zoom}</div>${bar}`;
-  setZoom(card, tooSmall);
+  th.outerHTML = `<div class="thumb playing">${player}${zoom}</div>${bar}`;
+  setZoom(card, false);
   wirePlayers(card);
 }
 
