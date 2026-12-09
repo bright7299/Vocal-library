@@ -99,11 +99,12 @@ select { padding: 6px 10px; border-radius: 9px; border: 1px solid var(--line); b
 /* ── 목록 ── */
 main { min-width: 0; }
 .layout {
-  max-width: 1640px; margin: 0 auto; padding: 14px 24px 40px;
-  display: grid; grid-template-columns: 180px minmax(0, 1fr) 312px; gap: 26px; align-items: start;
+  --calw: clamp(340px, 24vw, 520px); /* 오른쪽 달력 칸: 화면이 넓을수록 넓어지고, 달력은 그 가운데 */
+  margin: 0 auto; padding: 14px 24px 40px;
+  display: grid; grid-template-columns: 180px minmax(0, 1fr) var(--calw); gap: 26px; align-items: start;
 }
-.layout.noside { grid-template-columns: minmax(0, 1fr) 312px; }
-.cal-side { padding-left: 26px; } /* 달력과 자료 사이 여백 */
+.layout.noside { grid-template-columns: minmax(0, 1fr) var(--calw); }
+@media (min-width: 1001px) { .cal-side { padding-left: 13px; } .cal-side .cal { max-width: 330px; margin: 0 auto; } } /* 자료 끝과 화면 오른쪽 끝 사이 가운데 */
 .side, .cal-side { position: sticky; top: 14px; }
 
 /* 왼쪽 게시판 */
@@ -157,7 +158,13 @@ main { min-width: 0; }
 .cd.sel i { background: var(--accent-ink); color: var(--accent); }
 .cal-sel { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 13.5px; }
 .cal-sel .linkbtn { margin-left: auto; font-size: 12.5px; }
-.cal-hint { margin: 10px 2px 0; font-size: 12.5px; color: var(--muted); }
+.cal-hint { margin: 8px 2px 0; font-size: 12px; color: var(--muted); line-height: 1.6; }
+.cal-hint kbd { font: inherit; font-size: 11px; padding: 0 4px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; background: var(--surface-2); }
+.cal-multi { margin-top: 8px; }
+.cal-multi .linkbtn { font-size: 12.5px; color: var(--muted); }
+.cal-multi .linkbtn.on { color: var(--accent); font-weight: 700; text-decoration: none; }
+.cal-grid { touch-action: none; user-select: none; -webkit-user-select: none; } /* 손가락으로 끌어 기간 고르기 */
+.cal-grid.dragging .cd:hover:not(.sel) { background: none; }
 
 /* 날짜를 고르면 생기는 구역 제목 */
 .sec { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 10px; padding: 2px 2px 0; font-size: 15px; }
@@ -503,68 +510,20 @@ body { padding-bottom: calc(var(--field-h) - 40px); }
   .field { background-size: auto 78px, auto 64px; background-position: 0 100%, 26px calc(100% - 10px); }
 }
 
-/* ── 오른쪽 아래 펫 ── */
-:root { --pet-r: clamp(36px, 5vw, 96px); --pet-h: 156px; }
+/* ── 오른쪽 아래 펫 ──
+   pet.webp 자체가 움직이는 그림(애니메이션 WebP)이라 CSS로는 움직이지 않아요.
+   그림 252×252 중 캐릭터가 세로 224px쯤이라, 캐릭터가 PC 약 156px·휴대폰 약 109px로 보이게 맞췄어요. */
+:root { --pet-r: clamp(36px, 5vw, 96px); --pet-h: 176px; }
 .pet {
-  position: fixed; right: var(--pet-r); bottom: 16px; z-index: 30;
-  border: 0; background: none; padding: 0; cursor: pointer; -webkit-tap-highlight-color: transparent;
-}
-.pet::before { /* 발밑 그림자 */
-  content: ""; position: absolute; left: 16%; right: 16%; bottom: -3px; height: 12px; border-radius: 50%;
-  background: rgb(150 110 70 / .18); filter: blur(2px);
-  animation: pet-shadow 2.8s ease-in-out infinite;
-}
-.pet img {
-  position: relative; display: block; height: var(--pet-h); width: auto;
-  transform-origin: 50% 100%; animation: pet-idle 2.8s ease-in-out infinite;
+  position: fixed; right: var(--pet-r); bottom: 8px; z-index: 30;
+  display: block; height: var(--pet-h); width: auto;
+  pointer-events: none; user-select: none; -webkit-user-drag: none;
   filter: drop-shadow(0 2px 3px rgb(120 90 60 / .15));
-  -webkit-user-drag: none; user-select: none;
 }
-.pet:hover img { animation-duration: 1.4s; }
-.pet:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 12px; }
-.pet.hop img { animation: pet-hop .62s ease-out; }
-.pet.wiggle img { animation: pet-wiggle .9s ease-in-out; }
-.pet.tilt img { animation: pet-tilt 1.6s ease-in-out; }
-@keyframes pet-idle { /* 통통 튀듯 숨쉬기 + 좌우로 살랑 */
-  0%, 100% { transform: translateY(0) rotate(-2.5deg) scale(1.03, .97); }
-  50% { transform: translateY(-6px) rotate(2.5deg) scale(.98, 1.02); }
-}
-@keyframes pet-shadow { 0%, 100% { transform: scaleX(1); opacity: 1; } 50% { transform: scaleX(.86); opacity: .7; } }
-@keyframes pet-hop {
-  0% { transform: none; }
-  18% { transform: scale(1.08, .88); }
-  48% { transform: translateY(-34px) scale(.95, 1.06); }
-  78% { transform: translateY(0) scale(1.06, .93); }
-  100% { transform: none; }
-}
-@keyframes pet-wiggle { /* 고개 도리도리 */
-  0%, 100% { transform: rotate(0); }
-  15% { transform: rotate(-9deg); } 35% { transform: rotate(8deg); }
-  55% { transform: rotate(-6deg); } 75% { transform: rotate(4deg); }
-}
-@keyframes pet-tilt { /* 갸웃 */
-  0%, 100% { transform: rotate(0) translateY(0); }
-  30%, 70% { transform: rotate(-11deg) translateY(-3px); }
-}
-.pet-heart {
-  position: absolute; left: 50%; top: 8px; font-size: 24px; line-height: 1; color: #f49a8a; pointer-events: none;
-  animation: pet-heart 1.15s ease-out forwards;
-}
-@keyframes pet-heart {
-  0% { opacity: 0; transform: translate(-50%, 0) scale(.5); }
-  20% { opacity: 1; }
-  100% { opacity: 0; transform: translate(calc(-50% + var(--dx, 0px)), -60px) scale(1.15); }
-}
-.foot { padding-right: calc(var(--pet-r) + 150px); }
-/* 기기에서 '동작 줄이기'를 켠 경우: 아주 천천히 살짝만 */
-@media (prefers-reduced-motion: reduce) {
-  .pet img, .pet:hover img { animation: pet-calm 5s ease-in-out infinite; }
-  .pet::before { animation: none; }
-  @keyframes pet-calm { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
-}
-@media (prefers-color-scheme: dark) { .pet img { filter: brightness(.9) drop-shadow(0 2px 3px rgb(0 0 0 / .4)); } }
+.foot { padding-right: calc(var(--pet-r) + 190px); }
+@media (prefers-color-scheme: dark) { .pet { filter: brightness(.9) drop-shadow(0 2px 3px rgb(0 0 0 / .4)); } }
 @media (max-width: 720px) {
-  :root { --pet-r: 16px; --pet-h: 109px; }
-  .pet { bottom: 10px; }
-  .foot { padding-right: 130px; }
+  :root { --pet-r: 12px; --pet-h: 123px; }
+  .pet { bottom: 4px; }
+  .foot { padding-right: 145px; }
 }

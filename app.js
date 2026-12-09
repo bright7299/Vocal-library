@@ -378,7 +378,6 @@ function driveRow(f, board_id = null) {
 }
 // 드라이브 영상은 사이트 자체 플레이어로 바로 받아 재생해요(로딩 표시·재생바가 잘 보이게).
 // 브라우저가 재생하지 못하면 드라이브 플레이어로 바꿔요.
-const driveStream = (id) => `https://www.googleapis.com/drive/v3/files/${id}?alt=media&key=${encodeURIComponent(DRIVE_KEY)}`;
 
 // ───────────────────────── 상태 ─────────────────────────
 let api;
@@ -389,7 +388,7 @@ const S = {
   size: Math.min(4, Math.max(0, parseInt(localStorage.getItem('lib-size') ?? '2', 10) || 0)),
   open: null, pushed: false, ed: null, lastComment: 0,
   driveMeta: {}, boards: [], boardsMissing: false, board: '', hidden: [], hiddenOk: false, sel: null,
-  day: '', calY: new Date().getFullYear(), calM: new Date().getMonth(),
+  days: new Set(), dayAnchor: '', dayMulti: false, calY: new Date().getFullYear(), calM: new Date().getMonth(),
 };
 if (!localStorage.getItem('lib-size')) S.size = 2;
 
@@ -530,7 +529,7 @@ function playInline(el, it) {
     return;
   }
   const th = card.querySelector('.thumb');
-  const yt = it.kind === 'youtube';
+  const yt = it.kind === 'youtube' || it.kind === 'drive'; // 둘 다 유튜브 방식 플레이어라 200×200px보다 작으면 조작 버튼이 숨어요
   const tooSmall = yt && th.getBoundingClientRect().width < YT_MIN;
   const zoom = tooSmall ? '' : '<button class="zoom" type="button" data-zoom></button>';
   const bar = `<div class="pbar mini"><button class="btn" data-stop title="재생 닫기">■ 닫기</button><button class="btn" data-open title="게시글·댓글 보기">게시글·댓글</button></div>`;
@@ -574,7 +573,7 @@ async function boardAdd() {
   if (!name) return;
   try {
     const b = await api.saveBoard({ name, sort: Math.max(0, ...S.boards.map((x) => x.sort || 0)) + 1 });
-    await reloadBoards(); S.board = b.id; S.day = ''; render(); toast('게시판을 만들었어요');
+    await reloadBoards(); S.board = b.id; S.days = new Set(); render(); toast('게시판을 만들었어요');
   } catch (e) { toast(niceError(e)); }
 }
 async function boardEdit(id) {
@@ -619,7 +618,7 @@ function renderCal() {
   for (let i = 0; i < weeks * 7; i++) {
     const d = new Date(start); d.setDate(start.getDate() + i);
     const k = ymd(d), n = cnt[k] || 0, wd = d.getDay();
-    cells += `<button class="cd${d.getMonth() !== m ? ' out' : ''}${n ? ' has' : ''}${k === S.day ? ' sel' : ''}${k === td ? ' today' : ''}${wd === 0 ? ' sun' : ''}${wd === 6 ? ' sat' : ''}" data-day="${k}" aria-label="${fmtDay(k)}${n ? ` 자료 ${n}개` : ''}"${k === S.day ? ' aria-pressed="true"' : ''}><span>${d.getDate()}</span>${n ? `<i>${n}</i>` : ''}</button>`;
+    cells += `<button class="cd${d.getMonth() !== m ? ' out' : ''}${n ? ' has' : ''}${S.days.has(k) ? ' sel' : ''}${k === td ? ' today' : ''}${wd === 0 ? ' sun' : ''}${wd === 6 ? ' sat' : ''}" data-day="${k}" aria-label="${fmtDay(k)}${n ? ` 자료 ${n}개` : ''}" aria-pressed="${S.days.has(k)}"><span>${d.getDate()}</span>${n ? `<i>${n}</i>` : ''}</button>`;
   }
   const ym = `${y}-${p2(m + 1)}-`;
   const monthN = Object.entries(cnt).filter(([k]) => k.startsWith(ym)).reduce((a, [, n]) => a + n, 0);
@@ -635,9 +634,28 @@ function renderCal() {
     </div>
     <div class="cal-tools"><span>이 달 자료 ${monthN}개</span><button class="linkbtn" data-cal="today">오늘로</button></div>
     <div class="cal-grid">${WD.map((w, i) => `<span class="wd${i === 0 ? ' sun' : ''}${i === 6 ? ' sat' : ''}">${w}</span>`).join('')}${cells}</div>
-    ${S.day ? `<div class="cal-sel"><b>${fmtDay(S.day, true)}</b> 자료 ${cnt[S.day] || 0}개<button class="linkbtn" data-cal="clear">선택 해제</button></div>`
-    : '<p class="cal-hint">날짜를 누르면 그날 자료가 맨 위에 모여요.</p>'}`;
-  $('#cal-toggle').textContent = S.day ? `달력 · ${fmtDay(S.day, true)}` : '달력';
+    <div class="cal-multi"><button class="linkbtn${S.dayMulti ? ' on' : ''}" data-cal="multi" aria-pressed="${S.dayMulti}">${S.dayMulti ? '✓ 여러 날 고르는 중' : '여러 날 고르기'}</button></div>
+    ${S.days.size ? `<div class="cal-sel"><b>${esc(daysLabel(true))}</b> 자료 ${[...S.days].reduce((a, k) => a + (cnt[k] || 0), 0)}개<button class="linkbtn" data-cal="clear">선택 해제</button></div>` : ''}
+    <p class="cal-hint">${S.days.size ? '' : '날짜를 누르면 그날 자료가 맨 위에 모여요.<br>'}<kbd>Ctrl</kbd>+클릭 여러 날 · <kbd>Shift</kbd>+클릭 기간 · <kbd>Alt</kbd>+클릭 빼기 · 끌기 기간</p>`;
+  $('#cal-toggle').textContent = S.days.size ? `달력 · ${daysLabel(true)}` : '달력';
+}
+// 고른 날짜를 글로: 하루 / 이어진 기간 / 몇 날
+function daysLabel(short = false) {
+  const ks = [...S.days].sort();
+  if (!ks.length) return '';
+  if (ks.length === 1) return fmtDay(ks[0], short);
+  const span = daysBetween(ks[0], ks[ks.length - 1]);
+  const md = (k) => { const [, m, d] = k.split('-').map(Number); return `${m}월 ${d}일`; };
+  if (span.length === ks.length) return `${md(ks[0])} ~ ${md(ks[ks.length - 1])} (${ks.length}일)`;
+  if (ks.length <= 3) return ks.map(md).join(', ');
+  return `${md(ks[0])} 등 ${ks.length}일`;
+}
+function daysBetween(a, b) {
+  if (a > b) [a, b] = [b, a];
+  const [y, m, d] = a.split('-').map(Number);
+  const out = []; const t = new Date(y, m - 1, d);
+  for (let i = 0; i < 1000; i++) { const k = ymd(t); out.push(k); if (k >= b) break; t.setDate(t.getDate() + 1); }
+  return out;
 }
 function calAction(a) {
   if (a === 'prev' || a === 'next') {
@@ -645,20 +663,76 @@ function calAction(a) {
     S.calY = d.getFullYear(); S.calM = d.getMonth(); renderCal(); return;
   }
   if (a === 'today') { const d = new Date(); S.calY = d.getFullYear(); S.calM = d.getMonth(); renderCal(); return; }
-  if (a === 'clear') { S.day = ''; renderGrid(); }
+  if (a === 'clear') { S.days = new Set(); S.dayAnchor = ''; renderGrid(); }
+  if (a === 'multi') { S.dayMulti = !S.dayMulti; renderCal(); }
 }
-function pickDay(k) {
-  S.day = S.day === k ? '' : k;
-  if (S.day) { const [y, m] = k.split('-').map(Number); S.calY = y; S.calM = m - 1; }
+// 날짜 고르기: 클릭 = 그날만(다시 누르면 해제), Ctrl/⌘+클릭 = 더하기·빼기, Shift+클릭 = 마지막으로 누른 날부터 기간,
+// Alt+클릭 = 빼기, 끌기 = 기간(Ctrl 누르고 끌면 더하기, Alt 누르고 끌면 빼기). '여러 날 고르기'를 켜면 그냥 눌러도 Ctrl처럼 동작해요.
+function daySelection(base, start, end, mods, dragged) {
+  const add = mods.ctrl || S.dayMulti;
+  const set = new Set(base);
+  if (dragged || mods.shift) {
+    const range = daysBetween(dragged ? start : (S.dayAnchor || end), end);
+    if (mods.alt) { range.forEach((k) => set.delete(k)); return set; }
+    if (!add) set.clear();
+    range.forEach((k) => set.add(k)); return set;
+  }
+  if (mods.alt) { set.delete(end); return set; }
+  if (add) { set.has(end) ? set.delete(end) : set.add(end); return set; }
+  return base.size === 1 && base.has(end) ? new Set() : new Set([end]);
+}
+// 날짜를 눌러도 화면은 움직이지 않아요(달력이 보이는 자리 그대로).
+function applyDays(set, anchor) {
+  S.days = set;
+  if (anchor) S.dayAnchor = anchor;
+  const y = window.scrollY;
   renderGrid();
-  if (S.day) $('#grid').scrollIntoView({ block: 'start', behavior: 'smooth' });
+  window.scrollTo({ top: y, behavior: 'instant' });
+}
+function wireCalendarPick() {
+  const cal = $('#cal');
+  let drag = null;
+  const dayAt = (e) => document.elementFromPoint(e.clientX, e.clientY)?.closest?.('#cal [data-day]')?.dataset.day;
+  const paint = (set) => cal.querySelectorAll('[data-day]').forEach((b) => b.classList.toggle('sel', set.has(b.dataset.day)));
+  cal.addEventListener('pointerdown', (e) => {
+    const b = e.target.closest('[data-day]');
+    if (!b || e.button !== 0) return;
+    e.preventDefault();
+    drag = { start: b.dataset.day, cur: b.dataset.day, moved: false, base: new Set(S.days), id: e.pointerId,
+      mods: { ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey, alt: e.altKey } };
+    cal.querySelector('.cal-grid')?.classList.add('dragging');
+  });
+  window.addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const k = dayAt(e);
+    if (!k || k === drag.cur) return;
+    drag.cur = k; drag.moved = drag.moved || k !== drag.start;
+    if (drag.moved) paint(daySelection(drag.base, drag.start, k, drag.mods, true));
+  });
+  const finish = (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const d = drag; drag = null;
+    cal.querySelector('.cal-grid')?.classList.remove('dragging');
+    if (e.type === 'pointercancel') { paint(S.days); return; }
+    const set = daySelection(d.base, d.start, d.cur, d.mods, d.moved);
+    applyDays(set, d.moved ? d.start : (d.mods.shift ? '' : d.cur));
+  };
+  window.addEventListener('pointerup', finish);
+  window.addEventListener('pointercancel', finish);
+  // 키보드(Tab으로 옮겨 Enter/Space)로 누를 때
+  cal.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-day]');
+    if (!b || e.detail !== 0) return;
+    const mods = { ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey, alt: e.altKey };
+    applyDays(daySelection(new Set(S.days), b.dataset.day, b.dataset.day, mods, false), mods.shift ? '' : b.dataset.day);
+  });
 }
 // 날짜를 골랐으면 그날 자료를 맨 위에, 나머지는 아래에 따로 보여 줘요.
 function ordered() {
   const list = sorted(filtered());
-  if (!S.day) return { top: null, rest: list, all: list };
-  const top = list.filter((it) => it.item_date === S.day);
-  const rest = list.filter((it) => it.item_date !== S.day);
+  if (!S.days.size) return { top: null, rest: list, all: list };
+  const top = list.filter((it) => S.days.has(it.item_date));
+  const rest = list.filter((it) => !S.days.has(it.item_date));
   return { top, rest, all: [...top, ...rest] };
 }
 
@@ -693,7 +767,7 @@ function renderGrid() {
   if (!S.items.length) {
     grid.innerHTML = `<div class="empty"><p>아직 등록된 자료가 없어요.</p>${S.owner ? '<p>오른쪽 위 <b>+ 자료 추가</b>를 누르거나 파일을 화면에 끌어다 놓으세요.</p>' : ''}</div>`;
   } else if (top) {
-    grid.innerHTML = `<div class="sec sec-day"><b>${fmtDay(S.day)}</b><span>${top.length}개</span><button class="linkbtn" data-cal="clear">선택 해제</button></div>`
+    grid.innerHTML = `<div class="sec sec-day"><b>${esc(daysLabel())}</b><span>${top.length}개</span><button class="linkbtn" data-cal="clear">선택 해제</button></div>`
       + (top.length ? top.map(cardHTML).join('') : '<div class="sec-empty">이 날짜의 자료가 없어요.</div>')
       + (rest.length ? `<div class="sec sec-rest"><b>다른 날짜</b><span>${rest.length}개</span></div>` + rest.map(cardHTML).join('') : '');
   } else if (!list.length) {
@@ -766,11 +840,11 @@ function frameHTML(src, it, allow, ref = '') {
 function driveFrameHTML(d, it) {
   return `<div class="stage"><div class="pl" style="--ar:${arOf(it)}"><iframe src="https://drive.google.com/file/d/${d}/preview" title="${esc(it.title)}" allow="autoplay; fullscreen" allowfullscreen></iframe>${SPIN}</div></div>`;
 }
-function videoHTML(src, it, driveFallback = '') {
+function videoHTML(src, it) {
   const poster = thumbUrl(it);
-  return `<div class="stage"><div class="pl" style="--ar:${arOf(it)}"${driveFallback ? ` data-drive="${esc(driveFallback)}"` : ''}><video src="${esc(src)}" controls autoplay playsinline preload="auto"${poster ? ` poster="${esc(poster)}"` : ''}></video>${SPIN}</div></div>`;
+  return `<div class="stage"><div class="pl" style="--ar:${arOf(it)}"><video src="${esc(src)}" controls autoplay playsinline preload="auto"${poster ? ` poster="${esc(poster)}"` : ''}></video>${SPIN}</div></div>`;
 }
-// 로딩 표시를 붙이고, 드라이브 영상을 바로 재생하지 못하면 드라이브 플레이어로 바꿔요.
+// 로딩 표시를 붙여요.
 function wirePlayers(root) {
   root.querySelectorAll('.pl:not([data-wired])').forEach((pl) => {
     pl.dataset.wired = '1';
@@ -779,29 +853,15 @@ function wirePlayers(root) {
     const fr = pl.querySelector('iframe');
     if (fr) { fr.addEventListener('load', () => spin(false), { once: true }); setTimeout(() => spin(false), 12000); return; }
     const v = pl.querySelector('video'); if (!v) return;
-    let fellBack = false;
-    const fallback = (why) => {
-      const d = pl.dataset.drive;
-      if (fellBack || !d || !pl.isConnected) { spin(false); return; }
-      fellBack = true;
-      const it = { title: v.title || '영상', kind: 'drive', url: `https://drive.google.com/file/d/${d}/view` };
-      const tmp = document.createElement('div'); tmp.innerHTML = driveFrameHTML(d, it);
-      const np = tmp.querySelector('.pl');
-      np.insertAdjacentHTML('beforeend', `<p class="pl-note">${why} 그래서 드라이브 플레이어로 바꿨어요. 가운데 ▶를 눌러 주세요.</p>`);
-      setTimeout(() => np.querySelector('.pl-note')?.remove(), 9000);
-      pl.replaceWith(np); wirePlayers(np.parentElement);
-    };
-    let started = false;
-    const timer = setTimeout(() => { if (!started) fallback('영상이 25초 안에 열리지 않았어요(연결이 느리거나 막힘).'); }, 25000);
     v.addEventListener('loadedmetadata', () => {
-      started = true; clearTimeout(timer);
       if (v.videoWidth && v.videoHeight) pl.style.setProperty('--ar', `${v.videoWidth} / ${v.videoHeight}`);
     });
     ['waiting', 'seeking', 'loadstart'].forEach((e) => v.addEventListener(e, () => spin(true)));
     ['playing', 'canplay', 'pause', 'ended'].forEach((e) => v.addEventListener(e, () => spin(false)));
-    v.addEventListener('error', () => { clearTimeout(timer); fallback(v.error?.code === 4 ? '이 브라우저가 이 영상 형식(휴대폰 원본 HEVC)을 못 틀거나, 드라이브가 바로 받기를 막았어요.' : '영상을 받는 중 오류가 났어요.'); });
-    // 영상 형식 문제(예: 일부 브라우저의 HEVC)는 소리만 나고 화면이 안 나올 수 있어요.
-    v.addEventListener('loadeddata', () => { if (pl.dataset.drive && v.videoWidth === 0) fallback('이 브라우저가 이 영상 형식(휴대폰 원본 HEVC)의 화면을 못 그려요.'); });
+    v.addEventListener('error', () => {
+      spin(false);
+      pl.insertAdjacentHTML('beforeend', '<p class="pl-note">이 브라우저가 이 영상을 열지 못했어요.</p>');
+    });
   });
 }
 function stopMediaIn(root) {
@@ -823,7 +883,7 @@ function playerHTML(it) {
     }
     case 'drive': {
       const d = driveId(it.url); if (!d) break;
-      if (DRIVE_KEY) return videoHTML(driveStream(d), it, d);
+      // 휴대폰 원본(HEVC)은 브라우저마다 못 트는 곳이 있어서, 드라이브 영상은 항상 드라이브 플레이어로 열어요.
       return driveFrameHTML(d, it);
     }
     case 'video':
@@ -1044,7 +1104,7 @@ function renderSelbar() {
   bar.hidden = false;
   bar.innerHTML = `
     <div class="sb-l"><b>${n}개 선택</b>
-      ${S.day ? `<button class="linkbtn" data-sel="day">${fmtDay(S.day, true)} 자료 모두 선택 (${ordered().top.length})</button>` : ''}
+      ${S.days.size ? `<button class="linkbtn" data-sel="day">${esc(daysLabel(true))} 자료 모두 선택 (${ordered().top.length})</button>` : ''}
       <button class="linkbtn" data-sel="all">보이는 자료 모두 선택 (${vis})</button>
       ${n ? '<button class="linkbtn" data-sel="none">선택 해제</button>' : ''}</div>
     <div class="sb-r">
@@ -1342,7 +1402,6 @@ function bindUI() {
   });
   $('#cal').addEventListener('click', (e) => {
     const a = e.target.closest('[data-cal]'); if (a) { calAction(a.dataset.cal); return; }
-    const d = e.target.closest('[data-day]'); if (d) pickDay(d.dataset.day);
   });
   $('#cal').addEventListener('change', (e) => {
     if (e.target.id === 'cal-y') S.calY = +e.target.value;
@@ -1350,6 +1409,7 @@ function bindUI() {
     else return;
     renderCal();
   });
+  wireCalendarPick();
   $('#cal-toggle').addEventListener('click', () => $('#cal-side').classList.toggle('open'));
   $('#btn-add').addEventListener('click', () => openEditor());
   $('#btn-select').addEventListener('click', () => (S.sel ? endSelect() : startSelect()));
@@ -1383,7 +1443,7 @@ function bindUI() {
     const c = e.target.closest('[data-coll]');
     if (c) { S.collection = c.dataset.coll; S.kind = 'all'; S.tag = ''; closeViewer(); render(); return; }
     const bd = e.target.closest('[data-board]');
-    if (bd) { S.board = bd.dataset.board; S.day = ''; closeViewer(); render(); return; }
+    if (bd) { S.board = bd.dataset.board; S.days = new Set(); closeViewer(); render(); return; }
     const d = e.target.closest('[data-cdel]');
     if (d) deleteComment(d.dataset.cdel);
   });
