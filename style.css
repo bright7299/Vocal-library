@@ -104,7 +104,7 @@ main { min-width: 0; }
   display: grid; grid-template-columns: 180px minmax(0, 1fr) var(--calw); gap: 26px; align-items: start;
 }
 .layout.noside { grid-template-columns: minmax(0, 1fr) var(--calw); }
-@media (min-width: 1001px) { .cal-side { padding-left: 13px; } .cal-side .cal { max-width: 330px; margin: 0 auto; } } /* 자료 끝과 화면 오른쪽 끝 사이 가운데 */
+@media (min-width: 1001px) { .cal-side { padding-left: 13px; } .cal-box { margin: 0 auto; } } /* 자료 끝과 화면 오른쪽 끝 사이 가운데 */
 .side, .cal-side { position: sticky; top: 14px; }
 
 /* 왼쪽 게시판 */
@@ -133,12 +133,17 @@ main { min-width: 0; }
 
 /* 오른쪽 달력 */
 .cal-toggle { display: none; }
-/* 달력 크기: 조절바 값(--calz)만큼 통째로 확대·축소 */
+/* 달력 크기: 오른쪽 아래 모서리를 끌면 --calz만큼 통째로 확대·축소 */
 .cal-side { --calz: .85; }
-.cal { zoom: var(--calz); }
-.cal-size { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin: 0 auto 6px; font-size: 12px; color: var(--muted); max-width: calc(330px * var(--calz)); }
-.cal-size input { width: 104px; accent-color: var(--accent); }
-.cal-z-label { min-width: 34px; text-align: right; font-variant-numeric: tabular-nums; }
+.cal-box { position: relative; width: fit-content; }
+.cal { zoom: var(--calz); width: 330px; }
+.cal-grip {
+  position: absolute; right: 3px; bottom: 3px; width: 18px; height: 18px; cursor: nwse-resize; touch-action: none;
+  border-bottom-right-radius: 9px; opacity: .45; transition: opacity .15s;
+  background: linear-gradient(135deg, transparent 0 46%, var(--muted) 46% 54%, transparent 54% 66%, var(--muted) 66% 74%, transparent 74% 86%, var(--muted) 86% 94%, transparent 94%);
+}
+.cal-box:hover .cal-grip, .cal-grip:active { opacity: 1; }
+body.cal-resizing { cursor: nwse-resize; user-select: none; }
 .cal { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 12px 14px; box-shadow: var(--shadow); }
 .cal-head { display: flex; align-items: center; gap: 4px; }
 .cal-head select { flex: 1; min-width: 0; padding: 6px 6px; font-weight: 600; }
@@ -164,11 +169,6 @@ main { min-width: 0; }
 .cd.sel i { background: var(--accent-ink); color: var(--accent); }
 .cal-sel { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 13.5px; }
 .cal-sel .linkbtn { margin-left: auto; font-size: 12.5px; }
-.cal-hint { margin: 8px 2px 0; font-size: 12px; color: var(--muted); line-height: 1.6; }
-.cal-hint kbd { font: inherit; font-size: 11px; padding: 0 4px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; background: var(--surface-2); }
-.cal-multi { margin-top: 8px; }
-.cal-multi .linkbtn { font-size: 12.5px; color: var(--muted); }
-.cal-multi .linkbtn.on { color: var(--accent); font-weight: 700; text-decoration: none; }
 .cal-grid { touch-action: none; user-select: none; -webkit-user-select: none; } /* 손가락으로 끌어 기간 고르기 */
 .cal-grid.dragging .cd:hover:not(.sel) { background: none; }
 
@@ -455,10 +455,9 @@ body[data-size="4"] .ctitle { font-size: 16.5px; }
   .bd-add { margin-top: 0; flex: none; border-radius: 999px; padding: 6px 12px; }
   .bd-note { flex: none; max-width: 260px; margin: 0; }
   .cal-toggle { display: inline-flex; }
-  .cal-side:not(.open) .cal { display: none; }
-  .cal { margin-top: 8px; max-width: 420px; }
-  .cal-side:not(.open) .cal-size { display: none; }
-  .cal-size { margin: 8px 0 0; justify-content: flex-start; max-width: none; }
+  .cal-side:not(.open) .cal-box { display: none; }
+  .cal-box { margin-top: 8px; }
+  .cal { width: 420px; }
 }
 @media (max-width: 720px) {
   .top { padding: 16px 14px 4px; }

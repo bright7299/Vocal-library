@@ -388,7 +388,7 @@ const S = {
   size: Math.min(4, Math.max(0, parseInt(localStorage.getItem('lib-size') ?? '2', 10) || 0)),
   open: null, pushed: false, ed: null, lastComment: 0,
   driveMeta: {}, boards: [], boardsMissing: false, board: '', hidden: [], hiddenOk: false, sel: null,
-  days: new Set(), dayAnchor: '', dayMulti: false, calY: new Date().getFullYear(), calM: new Date().getMonth(),
+  days: new Set(), dayAnchor: '', calY: new Date().getFullYear(), calM: new Date().getMonth(),
 };
 if (!localStorage.getItem('lib-size')) S.size = 2;
 
@@ -634,9 +634,7 @@ function renderCal() {
     </div>
     <div class="cal-tools"><span>이 달 자료 ${monthN}개</span><button class="linkbtn" data-cal="today">오늘로</button></div>
     <div class="cal-grid">${WD.map((w, i) => `<span class="wd${i === 0 ? ' sun' : ''}${i === 6 ? ' sat' : ''}">${w}</span>`).join('')}${cells}</div>
-    <div class="cal-multi"><button class="linkbtn${S.dayMulti ? ' on' : ''}" data-cal="multi" aria-pressed="${S.dayMulti}">${S.dayMulti ? '✓ 여러 날 고르는 중' : '여러 날 고르기'}</button></div>
-    ${S.days.size ? `<div class="cal-sel"><b>${esc(daysLabel(true))}</b> 자료 ${[...S.days].reduce((a, k) => a + (cnt[k] || 0), 0)}개<button class="linkbtn" data-cal="clear">선택 해제</button></div>` : ''}
-    <p class="cal-hint">${S.days.size ? '' : '날짜를 누르면 그날 자료가 맨 위에 모여요.<br>'}<kbd>Ctrl</kbd>+클릭 여러 날 · <kbd>Shift</kbd>+클릭 기간 · <kbd>Alt</kbd>+클릭 빼기 · 끌기 기간</p>`;
+    ${S.days.size ? `<div class="cal-sel"><b>${esc(daysLabel(true))}</b> 자료 ${[...S.days].reduce((a, k) => a + (cnt[k] || 0), 0)}개<button class="linkbtn" data-cal="clear">선택 해제</button></div>` : ''}`;
   $('#cal-toggle').textContent = S.days.size ? `달력 · ${daysLabel(true)}` : '달력';
 }
 // 고른 날짜를 글로: 하루 / 이어진 기간 / 몇 날
@@ -664,12 +662,11 @@ function calAction(a) {
   }
   if (a === 'today') { const d = new Date(); S.calY = d.getFullYear(); S.calM = d.getMonth(); renderCal(); return; }
   if (a === 'clear') { S.days = new Set(); S.dayAnchor = ''; renderGrid(); }
-  if (a === 'multi') { S.dayMulti = !S.dayMulti; renderCal(); }
 }
 // 날짜 고르기: 클릭 = 그날만(다시 누르면 해제), Ctrl/⌘+클릭 = 더하기·빼기, Shift+클릭 = 마지막으로 누른 날부터 기간,
-// Alt+클릭 = 빼기, 끌기 = 기간(Ctrl 누르고 끌면 더하기, Alt 누르고 끌면 빼기). '여러 날 고르기'를 켜면 그냥 눌러도 Ctrl처럼 동작해요.
+// Alt+클릭 = 빼기, 끌기 = 기간(Ctrl 누르고 끌면 더하기, Alt 누르고 끌면 빼기).
 function daySelection(base, start, end, mods, dragged) {
-  const add = mods.ctrl || S.dayMulti;
+  const add = mods.ctrl;
   const set = new Set(base);
   if (dragged || mods.shift) {
     const range = daysBetween(dragged ? start : (S.dayAnchor || end), end);
@@ -688,6 +685,43 @@ function applyDays(set, anchor) {
   const y = window.scrollY;
   renderGrid();
   window.scrollTo({ top: y, behavior: 'instant' });
+}
+// 달력 크기: 오른쪽 아래 모서리를 끌어서 조절(두 번 누르면 기본 85%). 이 브라우저에 기억해요.
+function wireCalendarResize() {
+  const side = $('#cal-side'), cal = $('#cal'), grip = $('#cal-grip');
+  const DEF = 0.85;
+  const wide = () => innerWidth > 1000;              // 넓은 화면은 달력이 가운데라 양쪽으로 커져요
+  const base = () => (wide() ? 330 : 420);           // 100%일 때 달력 폭(px)
+  const room = () => { const cs = getComputedStyle(side); return side.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight); };
+  let z = parseFloat(localStorage.getItem('lib-calz')) || DEF;
+  if (z > 3) z /= 100; // 예전 조절바는 85처럼 %로 저장했어요
+  const apply = (v) => {
+    const max = Math.max(0.6, Math.min(1.5, room() / base()));
+    z = Math.min(max, Math.max(0.6, v));
+    side.style.setProperty('--calz', z.toFixed(3));
+  };
+  apply(z);
+  addEventListener('resize', () => apply(parseFloat(localStorage.getItem('lib-calz')) || z));
+  let d = null;
+  grip.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    try { grip.setPointerCapture(e.pointerId); } catch { /* 끌기 중 손가락이 이미 떨어진 경우 */ }
+    const r = cal.getBoundingClientRect();
+    d = { x: e.clientX, y: e.clientY, z, w: r.width, h: r.height, k: wide() ? 2 : 1 };
+    document.body.classList.add('cal-resizing');
+  });
+  grip.addEventListener('pointermove', (e) => {
+    if (!d) return;
+    const wx = d.w + d.k * (e.clientX - d.x);
+    const wy = d.w + (e.clientY - d.y) * (d.w / d.h);
+    const w = Math.abs(wx - d.w) >= Math.abs(wy - d.w) ? wx : wy;
+    apply(d.z * w / d.w);
+  });
+  const end = () => { if (!d) return; d = null; document.body.classList.remove('cal-resizing'); localStorage.setItem('lib-calz', z.toFixed(3)); };
+  grip.addEventListener('pointerup', end);
+  grip.addEventListener('pointercancel', end);
+  grip.addEventListener('dblclick', () => { apply(DEF); localStorage.setItem('lib-calz', z.toFixed(3)); });
 }
 function wireCalendarPick() {
   const cal = $('#cal');
@@ -1410,15 +1444,7 @@ function bindUI() {
     renderCal();
   });
   wireCalendarPick();
-  // 달력 크기 (70~120%, 이 브라우저에 기억)
-  const calZ = (v) => {
-    v = Math.min(120, Math.max(70, Math.round((+v || 85) / 5) * 5));
-    $('#cal-side').style.setProperty('--calz', v / 100);
-    $('#cal-z').value = v; $('#cal-z-label').textContent = `${v}%`;
-    return v;
-  };
-  calZ(localStorage.getItem('lib-calz') ?? 85);
-  $('#cal-z').addEventListener('input', (e) => localStorage.setItem('lib-calz', calZ(e.target.value)));
+  wireCalendarResize();
   $('#cal-toggle').addEventListener('click', () => $('#cal-side').classList.toggle('open'));
   $('#btn-add').addEventListener('click', () => openEditor());
   $('#btn-select').addEventListener('click', () => (S.sel ? endSelect() : startSelect()));
