@@ -345,6 +345,16 @@ async function driveFolderFiles() {
   } while (page && out.length < 5000);
   return out;
 }
+// 서재에 등록된 드라이브 영상이 드라이브에서 지워졌는지(휴지통·영구 삭제) 확인해요. 확실할 때만 true.
+async function driveGone(id) {
+  const p = new URLSearchParams({ fields: 'id,trashed', key: DRIVE_KEY, supportsAllDrives: 'true' });
+  try {
+    const r = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}?` + p);
+    if (r.status === 404) return true;
+    if (!r.ok) return false;
+    return (await r.json()).trashed === true;
+  } catch { return false; }
+}
 function localDate(t) {
   const d = new Date(t); if (isNaN(d)) return null;
   d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
@@ -450,7 +460,8 @@ function thumbHTML(it) {
 }
 function phHTML(it) {
   const g = KIND[it.kind]?.group || 'link';
-  let inner = `<span class="ph-label">${esc(KIND[it.kind]?.label || '')}</span>`;
+  // 영상(유튜브·드라이브 등)은 출처 글자를 쓰지 않아요.
+  let inner = g === 'video' ? '' : `<span class="ph-label">${esc(KIND[it.kind]?.label || '')}</span>`;
   if (it.kind === 'note' && it.body) inner += `<p>${esc(it.body.slice(0, 160))}</p>`;
   else if (it.kind === 'link') inner += `<p class="ph-host">${esc(hostOf(it.url))}</p>`;
   else if (it.kind === 'file' && it.file_name) inner += `<p class="ph-host">${esc(it.file_name)}</p>`;
@@ -475,7 +486,7 @@ function cardHTML(it) {
       </button></div>`;
   }
   return `<article class="card${pickCls(it)}" data-id="${it.id}">${S.sel ? '<span class="pick" aria-hidden="true"></span>' : ''}
-    <button class="thumb" ${canPlay ? `data-play aria-label="여기서 재생: ${esc(it.title)}"` : `data-open aria-label="${esc(it.title)} 열기"`}>${thumbHTML(it)}${canPlay ? `<span class="play">${PLAY}</span>` : ''}<span class="badge-kind">${k.label}</span></button>
+    <button class="thumb" ${canPlay ? `data-play aria-label="여기서 재생: ${esc(it.title)}"` : `data-open aria-label="${esc(it.title)} 열기"`}>${thumbHTML(it)}${canPlay ? `<span class="play">${PLAY}</span>` : ''}</button>
     <button class="cmeta" data-open>
       <span class="ctitle">${esc(it.title)}</span>
       <span class="csub"><span>${noLabel(it)}</span>${it.item_date ? `<span>${fmtDate(it.item_date)}</span>` : ''}${it.collection ? `<span>${esc(it.collection)}</span>` : ''}${cm}</span>
@@ -500,7 +511,7 @@ function stopInline() {
 }
 // 카드에서 재생할 때는 썸네일 크기 그대로 그 자리에서 재생해요(자동으로 커지지 않아요).
 // 영상 왼쪽 위 버튼으로 '크게(한 줄 전체)'와 '작게(썸네일 크기)'를 오가요. 플레이어를 옮기지 않고 모양만 바꿔서 끊기지 않아요.
-// 참고: 유튜브·드라이브 플레이어는 200×200px보다 작으면 조작 버튼을 숨기거나 멈출 수 있어요. 그럴 땐 크게 버튼을 눌러요.
+// 참고: 유튜브·드라이브 플레이어는 200×200px보다 작으면 조작 버튼을 숨겨서, fitSmallFrame이 크게 그린 뒤 줄여 보여 줘요.
 const ZOOM_IN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>';
 const ZOOM_OUT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>';
 function setZoom(card, big) {
@@ -533,6 +544,23 @@ function playInline(el, it) {
   th.outerHTML = `<div class="thumb playing">${player}${zoom}</div>${bar}`;
   setZoom(card, false);
   wirePlayers(card);
+  fitSmallFrame(card);
+}
+// 유튜브·드라이브 플레이어는 200px보다 작으면 재생바·버튼을 숨기거나 멈춰요.
+// 그래서 썸네일이 작을 때는 플레이어를 200px 이상으로 그린 뒤 썸네일 크기로 줄여 보여 줘요(재생바도 같이 작아져요).
+const FRAME_MIN = 202;
+function fitSmallFrame(card) {
+  const pl = card.querySelector('.thumb.playing .pl');
+  const fr = pl?.querySelector('iframe, video');
+  if (!fr || typeof ResizeObserver === 'undefined') return;
+  const fit = () => {
+    const w = pl.clientWidth, h = pl.clientHeight;
+    const k = card.classList.contains('inplace') && w && h ? Math.max(1, FRAME_MIN / Math.min(w, h)) : 1;
+    if (k === 1) { fr.style.cssText = ''; return; }
+    fr.style.cssText = `inset:auto;left:0;top:0;width:${w * k}px;height:${h * k}px;transform:scale(${1 / k});transform-origin:0 0`;
+  };
+  new ResizeObserver(fit).observe(pl);
+  fit();
 }
 
 function render() { renderBoards(); renderFilters(); renderGrid(); renderOwner(); }
@@ -813,6 +841,7 @@ function renderGrid() {
 
 function renderOwner() {
   $('#btn-add').hidden = !S.owner;
+  $('#btn-trim').hidden = !S.owner;
   $('#btn-select').hidden = !S.owner;
   $('#btn-select').textContent = S.sel ? '선택 끝내기' : '여러 개 옮기기';
   $('#btn-login').textContent = S.owner ? '로그아웃' : '관리자';
@@ -844,6 +873,23 @@ async function reload() {
         items = (await api.listItems().catch(() => null)) || items;
       }
       registered = regOf(items);
+    }
+    // 드라이브에서 지운 영상은 사이트에서 빼요. 방문자에게는 안 보이고, 관리자가 열면 '숨긴 자료'로 옮겨요
+    // (게시글·댓글은 남아서 드라이브 휴지통에서 복원하면 '다시 보이기'로 되살릴 수 있어요).
+    // 폴더 목록이 비었으면 공유 설정 문제일 수 있어서 건너뛰어요.
+    if (DRIVE_ON && !driveErr && gfiles.length) {
+      const inFolder = new Set(gfiles.map((f) => f.id));
+      const missing = items.filter((x) => x.kind === 'drive' && !x.hidden && driveId(x.url) && !inFolder.has(driveId(x.url)));
+      const gone = new Set();
+      await Promise.all(missing.slice(0, 50).map(async (x) => { if (await driveGone(driveId(x.url))) gone.add(x.id); }));
+      if (gone.size) {
+        let moved = false;
+        if (S.owner && hiddenOk) {
+          try { await api.updateItems([...gone], { hidden: true }); moved = true; } catch { /* 표시만 빼요 */ }
+        }
+        items = moved ? items.map((x) => (gone.has(x.id) ? { ...x, hidden: true } : x)) : items.filter((x) => !gone.has(x.id));
+        if (moved) toast(`드라이브에서 지운 영상 ${gone.size}개를 사이트에서 뺐어요 ('숨긴 자료'로 옮김)`);
+      }
     }
     S.driveMeta = Object.fromEntries(gfiles.map((f) => [f.id, { w: f.videoMediaMetadata?.width, h: f.videoMediaMetadata?.height, thumb: f.thumbnailLink ? f.thumbnailLink.replace(/=s\d+$/, '=s800') : '' }]));
     // 숨긴 자료는 관리자의 '숨긴 자료'에서만 보여요. 등록한 드라이브 영상은 한 번만 보여요.
@@ -958,7 +1004,8 @@ function viewerHTML(it) {
       ${orig ? `<a class="btn" href="${esc(orig)}" target="_blank" rel="noopener noreferrer">원본 열기 ↗</a>` : ''}
       ${it.file_path && src ? `<a class="btn" href="${esc(src)}" target="_blank" rel="noopener">파일 열기${it.file_size ? ` · ${fmtSize(it.file_size)}` : ''}</a>` : ''}
       ${S.owner && it.virtual ? `<span class="grow"></span><button class="btn primary" data-act="register">서재에 등록</button>` : ''}
-      ${S.owner && !it.virtual ? `<span class="grow"></span><button class="btn" data-act="edit">수정</button>${it.hidden ? '<button class="btn primary" data-act="unhide">다시 보이기</button>' : `<button class="btn danger" data-act="delete">${it.kind === 'drive' && S.hiddenOk ? '숨기기' : '삭제'}</button>`}` : ''}
+      ${S.owner && ['drive', 'video'].includes(it.kind) ? '<button class="btn" data-act="trim">✂ 자르기</button>' : ''}
+      ${S.owner && !it.virtual ? `<span class="grow"></span><button class="btn" data-act="edit">수정</button>${it.hidden ? '<button class="btn primary" data-act="unhide">다시 보이기</button><button class="btn danger" data-act="purge">완전히 삭제</button>' : `<button class="btn danger" data-act="delete">${it.kind === 'drive' && S.hiddenOk ? '숨기기' : '삭제'}</button>`}` : ''}
     </div>
     ${it.body ? `<div class="post">${linkify(it.body)}</div>` : ''}
   </div>
@@ -1107,6 +1154,12 @@ async function removeItem(it) {
     toast('삭제했어요');
   } catch (e) { toast(niceError(e)); }
 }
+// 숨긴 자료를 서재에서 완전히 지워요(게시글·댓글 포함). 드라이브 폴더에 영상이 남아 있으면 다음에 새로 등록돼요.
+async function purgeItem(it) {
+  if (!confirm(`'${it.title}'을(를) 완전히 삭제할까요?\n게시글과 댓글도 함께 지워지고 되돌릴 수 없어요.`)) return;
+  try { await api.deleteItem(it); closeViewer(); await reload(); toast('완전히 삭제했어요'); }
+  catch (e) { toast(niceError(e)); }
+}
 async function setHidden(it, hidden) {
   try {
     await api.updateItems([it.id], { hidden });
@@ -1114,6 +1167,23 @@ async function setHidden(it, hidden) {
     await reload();
     toast(hidden ? "숨겼어요. 왼쪽 '숨긴 자료'에서 다시 보이게 할 수 있어요" : '다시 보이게 했어요');
   } catch (e) { toast(niceError(e)); }
+}
+
+// ───────────────────────── 영상 자르기 (관리자 전용, trim.js) ─────────────────────────
+// 처음 누를 때만 trim.js를 불러와요. 드라이브 영상은 드라이브에서 받아 와서 자르고, 결과는 내 PC에 저장해요.
+async function openTrim(it = null) {
+  let mod;
+  try { mod = await import(new URL('./trim.js' + new URL(import.meta.url).search, import.meta.url).href); }
+  catch (e) { toast('자르기 도구를 불러오지 못했어요 · ' + niceError(e)); return; }
+  let source = null;
+  if (it?.kind === 'drive') {
+    const d = driveId(it.url);
+    if (d) source = { name: `${it.title}.mp4`, size: it.file_size || 0, url: `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(d)}?alt=media&supportsAllDrives=true&key=${encodeURIComponent(DRIVE_KEY)}` };
+  } else if (it?.kind === 'video') {
+    const u = mediaSrc(it);
+    if (u) source = { name: (it.file_path || '').split('/').pop() || `${it.title}.mp4`, size: it.file_size || 0, url: u };
+  }
+  mod.openTrimmer({ source, onUpload: (f) => openEditor(null, f), toast });
 }
 
 // ───────────────────────── 여러 개 골라 게시판으로 옮기기 ─────────────────────────
@@ -1444,6 +1514,7 @@ function bindUI() {
   wireCalendarResize();
   $('#cal-toggle').addEventListener('click', () => $('#cal-side').classList.toggle('open'));
   $('#btn-add').addEventListener('click', () => openEditor());
+  $('#btn-trim').addEventListener('click', () => openTrim());
   $('#btn-select').addEventListener('click', () => (S.sel ? endSelect() : startSelect()));
   $('#selbar').addEventListener('click', (e) => {
     const a = e.target.closest('[data-sel]')?.dataset.sel; if (!a) return;
@@ -1465,9 +1536,11 @@ function bindUI() {
       else if (act === 'next') step(1);
       else if (act === 'copy' && it) copyLink(it);
       else if (act === 'edit' && it && !it.virtual) openEditor(it);
+      else if (act === 'trim' && it && S.owner) { closeViewer(); openTrim(it); }
       else if (act === 'register' && it?.virtual) openEditor(null, null, { url: it.url, title: it.title, item_date: it.item_date });
       else if (act === 'delete' && it && !it.virtual) removeItem(it);
       else if (act === 'unhide' && it?.hidden) setHidden(it, false);
+      else if (act === 'purge' && it?.hidden) purgeItem(it);
       return;
     }
     const t = e.target.closest('[data-tag]');
