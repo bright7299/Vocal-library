@@ -19,5 +19,17 @@ export const DRIVE_API_KEY = 'AIzaSyB5l7DMULIhF-540b9k2Vij82Nk5XZ1S5U';
 // 폴더 주소를 그대로 붙여 넣어도 돼요. 예: 'https://drive.google.com/drive/folders/1AbC…'
 export const DRIVE_FOLDER = 'https://drive.google.com/drive/folders/1uB-VQlpdK9Qn-jKuLRqvPDu5OF0BK80x';
 
+// ── 관리 바로가기 (관리자가 로그인하면 사이트 이름 옆에 보여요) ──
+// ※ 화면에서만 숨겨요. 이 파일은 공개라 주소 자체는 누구나 볼 수 있지만, 각 서비스는 로그인해야 관리할 수 있어요.
+export const ADMIN_LINKS = [
+  { label: 'GitHub 저장소', icon: 'code', url: 'https://github.com/bright7299/Vocal-library' },
+  { label: 'Supabase', icon: 'db', url: 'https://supabase.com/dashboard/project/qqwawhvvligwuendyoci' },
+  { label: '구글 드라이브 폴더', icon: 'folder', url: 'https://drive.google.com/drive/folders/1uB-VQlpdK9Qn-jKuLRqvPDu5OF0BK80x' },
+  { label: 'Google Cloud (API 키)', icon: 'key', url: 'https://console.cloud.google.com/apis/credentials' },
+];
+
+// 드라이브 원본 관리용 공개 설정. 기존 목록 조회 API 키와 별개예요.
+export const DRIVE_ADMIN = { clientId: '', projectNumber: '', pickerKey: '' };
+
 // 사이트 이름
 export const SITE_TITLE = '형빈 저장소';
