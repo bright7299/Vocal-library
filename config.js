@@ -29,7 +29,7 @@ export const ADMIN_LINKS = [
 ];
 
 // 드라이브 원본 관리용 공개 설정. 기존 목록 조회 API 키와 별개예요.
-export const DRIVE_ADMIN = { clientId: '', projectNumber: '', pickerKey: '' };
+export const DRIVE_ADMIN = { clientId: '971899337723-hvv7s2vf5dnbimns770hmth57i8v2dpl.apps.googleusercontent.com', projectNumber: '971899337723', pickerKey: 'AIzaSyCZdPPyFUEfxzpoWW0u2mP-OaxrBbYwgYI' };
 
 // 사이트 이름
 export const SITE_TITLE = '형빈 저장소';
