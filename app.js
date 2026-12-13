@@ -395,11 +395,12 @@ const S = {
   kind: 'all', collection: '', tag: '', q: '',
   sort: localStorage.getItem('lib-sort') || 'new',
   size: Math.min(4, Math.max(0, parseInt(localStorage.getItem('lib-size') ?? '2', 10) || 0)),
+  cardSize: Math.min(4, Math.max(1, parseInt(localStorage.getItem('lib-card-size'), 10) || 2)),
   open: null, pushed: false, ed: null, lastComment: 0,
   driveMeta: {}, boards: [], boardsMissing: false, board: '', hidden: [], hiddenOk: false, sel: null,
   days: new Set(), dayAnchor: '', calY: new Date().getFullYear(), calM: new Date().getMonth(),
 };
-if (!localStorage.getItem('lib-size')) S.size = 2;
+if (S.size) S.cardSize = S.size;
 
 const byId = (id) => S.items.find((x) => x.id === id) || S.hidden.find((x) => x.id === id);
 const noLabel = (it) => (it.virtual ? '드라이브 폴더' : 'No.' + pad(it.no));
@@ -512,7 +513,7 @@ function stopInline() {
 }
 // 재생 중에는 카드 안의 제목 자리까지 플레이어로 써요.
 // 영상 왼쪽 위 버튼으로 '크게(한 줄 전체)'와 '작게(썸네일 크기)'를 오가요. 플레이어를 옮기지 않고 모양만 바꿔서 끊기지 않아요.
-// 참고: 유튜브·드라이브 플레이어는 200×200px보다 작으면 조작 버튼을 숨겨서, fitSmallFrame이 크게 그린 뒤 줄여 보여 줘요.
+// 작은 카드에서는 iframe의 재생 버튼과 조작 바가 들어갈 공간을 확보한 뒤 통째로 줄여요.
 const ZOOM_IN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>';
 const ZOOM_OUT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>';
 function setZoom(card, big) {
@@ -552,21 +553,26 @@ function playInline(el, it) {
   wirePlayers(card);
   fitSmallFrame(card);
 }
-// 유튜브·드라이브 플레이어는 200px보다 작으면 재생바·버튼을 숨기거나 멈춰요.
-// 그래서 썸네일이 작을 때는 플레이어를 200px 이상으로 그린 뒤 썸네일 크기로 줄여 보여 줘요(재생바도 같이 작아져요).
-const FRAME_MIN = 202;
+const EMBED_MIN = { width: 202, height: 202 };
+// 드라이브의 하단 버튼들이 들어가도록 작은 카드에도 가로 공간을 넉넉히 줘요.
+const DRIVE_PREVIEW_MIN = { width: 480, height: 270 };
 function fitSmallFrame(card) {
   const pl = card.querySelector('.thumb.playing .pl');
   const fr = pl?.querySelector('iframe');
-  if (!fr || typeof ResizeObserver === 'undefined') return;
+  if (!fr) return;
+  const min = fr.hasAttribute('data-drive-preview') ? DRIVE_PREVIEW_MIN : EMBED_MIN;
   const fit = () => {
-    const w = pl.clientWidth, h = pl.clientHeight;
-    const k = card.classList.contains('inplace') && w && h ? Math.max(1, FRAME_MIN / Math.min(w, h)) : 1;
-    if (k === 1) { fr.style.cssText = ''; return; }
-    fr.style.cssText = `inset:auto;left:0;top:0;width:${w * k}px;height:${h * k}px;transform:scale(${1 / k});transform-origin:0 0`;
+    const { width, height } = pl.getBoundingClientRect();
+    const scale = card.classList.contains('inplace') && width && height
+      ? Math.min(1, width / min.width, height / min.height)
+      : 1;
+    if (scale === 1) { fr.removeAttribute('style'); return; }
+    fr.style.cssText = `inset:0 auto auto 0;width:${width / scale}px;height:${height / scale}px;transform:scale(${scale});transform-origin:0 0`;
   };
-  smallFrameObserver = new ResizeObserver(fit);
-  smallFrameObserver.observe(pl);
+  if (typeof ResizeObserver !== 'undefined') {
+    smallFrameObserver = new ResizeObserver(fit);
+    smallFrameObserver.observe(pl);
+  }
   fit();
 }
 
@@ -826,8 +832,11 @@ function renderFilters() {
 
 function renderGrid() {
   document.body.dataset.size = S.size;
-  $('#size').value = S.size;
-  $('#size-label').textContent = SIZES[S.size];
+  $('#size').value = S.cardSize;
+  $('#size-label').textContent = SIZES[S.cardSize];
+  $('#card-size').hidden = S.size === 0;
+  $('#view-mode [data-view="card"]').setAttribute('aria-pressed', String(S.size !== 0));
+  $('#view-mode [data-view="list"]').setAttribute('aria-pressed', String(S.size === 0));
   const { top, rest, all: list } = ordered();
   const grid = $('#grid');
   smallFrameObserver?.disconnect();
@@ -933,7 +942,7 @@ function frameHTML(src, it, allow, ref = '') {
   return `<div class="stage"><div class="pl" style="--ar:16 / 9"><iframe src="${esc(src)}" title="${esc(it.title)}" allow="${allow}" allowfullscreen data-volume-provider="${it.kind}"${ref ? ` referrerpolicy="${ref}"` : ''}></iframe>${SPIN}</div></div>`;
 }
 function driveFrameHTML(d, it) {
-  return `<div class="stage"><div class="pl" style="--ar:${arOf(it)}"><iframe src="https://drive.google.com/file/d/${d}/preview" title="${esc(it.title)}" allow="autoplay; fullscreen" allowfullscreen></iframe>${SPIN}</div></div>`;
+  return `<div class="stage"><div class="pl" style="--ar:${arOf(it)}"><iframe data-drive-preview src="https://drive.google.com/file/d/${d}/preview" title="${esc(it.title)}" allow="autoplay; fullscreen" allowfullscreen></iframe>${SPIN}</div></div>`;
 }
 function videoHTML(src, it) {
   const poster = thumbUrl(it);
@@ -1243,14 +1252,17 @@ async function copyLink(it) {
 
 const originalOperations = new Set();
 const trashedOriginals = new Set();
+let driveAdminModule;
 
 async function withOriginalOperation(it, action) {
-  const key = it.kind === 'drive' ? driveId(it.url) : it.id;
-  if (!S.owner || !key || originalOperations.has(key)) return;
-  originalOperations.add(key);
+  const isDrive = it.kind === 'drive';
+  const key = isDrive ? driveId(it.url) : it.id;
+  const lock = isDrive ? 'drive' : key;
+  if (!S.owner || !key || originalOperations.has(lock)) return;
+  originalOperations.add(lock);
   try { await action(key); }
   catch (e) { toast(niceError(e)); }
-  finally { originalOperations.delete(key); }
+  finally { originalOperations.delete(lock); }
 }
 
 async function driveOriginal(it, id) {
@@ -1261,8 +1273,9 @@ async function driveOriginal(it, id) {
     throw new Error('드라이브 원본 관리를 쓰려면 먼저 Google Cloud 연결 설정을 해 주세요.');
   }
   const address = new URL('./drive-admin.js' + new URL(import.meta.url).search, import.meta.url);
-  const { openDriveOriginal } = await import(address.href);
-  return openDriveOriginal(DRIVE_ADMIN, { id, title: it.title, folder: S.driveMeta[id] ? DRIVE_FOLDER : '' });
+  driveAdminModule ||= await import(address.href);
+  if (!S.owner) return null;
+  return driveAdminModule.openDriveOriginal(DRIVE_ADMIN, { id, folder: S.driveMeta[id] ? DRIVE_FOLDER : '' });
 }
 
 async function renameOriginal(it) {
@@ -1613,6 +1626,7 @@ function closeLogin() {
 }
 async function logout() {
   await api.signOut();
+  driveAdminModule?.clearDriveConnection();
   if (byId(S.open)?.hidden) closeViewer();
   S.owner = false; S.sel = null; S.board = S.board === 'hidden' ? '' : S.board; await reload(); renderSelbar(); refreshOpen();
   toast('로그아웃했어요');
@@ -1633,7 +1647,22 @@ function bindUI() {
   $('#sort').addEventListener('change', (e) => { S.sort = e.target.value; localStorage.setItem('lib-sort', S.sort); renderGrid(); });
   $('#tag-row').addEventListener('click', (e) => { const b = e.target.closest('[data-tag]'); if (b) { S.tag = S.tag === b.dataset.tag ? '' : b.dataset.tag; render(); } });
   $('#q').addEventListener('input', (e) => { S.q = e.target.value; renderGrid(); });
-  $('#size').addEventListener('input', (e) => { S.size = +e.target.value; localStorage.setItem('lib-size', S.size); renderGrid(); });
+  $('#size').addEventListener('input', (e) => {
+    S.size = S.cardSize = Number(e.target.value);
+    localStorage.setItem('lib-card-size', S.cardSize);
+    localStorage.setItem('lib-size', S.size);
+    renderGrid();
+  });
+  $('#view-mode').addEventListener('click', (e) => {
+    const mode = e.target.closest('[data-view]');
+    if (!mode) return;
+    const size = mode.dataset.view === 'list' ? 0 : S.cardSize;
+    if (size === S.size) return;
+    S.size = size;
+    localStorage.setItem('lib-card-size', S.cardSize);
+    localStorage.setItem('lib-size', S.size);
+    renderGrid();
+  });
   $('#grid').addEventListener('click', (e) => {
     const c = e.target.closest('[data-id]'); const it = c && byId(c.dataset.id);
     if (!it) return;
