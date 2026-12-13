@@ -552,9 +552,15 @@ body { padding-bottom: calc(var(--field-h) - 40px); }
 .tr-info { color: var(--muted); font-size: 13px; word-break: break-all; }
 .tr-stage { background: #000; border-radius: 10px; overflow: hidden; }
 .tr-stage video, .tr-out video { width: 100%; max-height: 52vh; display: block; background: #000; }
+.tr-preview { position: relative; overflow: hidden; }
+.tr-preview video, .tr-preview img { object-fit: contain; }
+.tr-preview img { display: block; width: 100%; max-height: 46vh; background: #111; }
+.tr-mask { position: absolute; overflow: hidden; pointer-events: none; }
+.tr-mask::after {
+  content: ''; position: absolute; inset: var(--crop-top) var(--crop-right) var(--crop-bottom) var(--crop-left);
+  border: 1px solid #fff; box-shadow: 0 0 0 200vmax rgb(0 0 0 / .62);
+}
 .tr-scrub { display: grid; grid-template-columns: 1fr auto; gap: 8px 10px; align-items: center; padding: 0 12px 12px; color: #fff; }
-.tr-scrub img { grid-column: 1 / -1; width: 100%; max-height: 46vh; object-fit: contain; min-height: 120px; background: #111; }
-.tr-scrub img:not([src]) { visibility: hidden; }
 .tr-scrub .hint { grid-column: 1 / -1; color: rgb(255 255 255 / .7); margin: 0; }
 .tr-scrub input[type=range] { width: 100%; accent-color: var(--accent); }
 .tr-postime, .tr-time { font-variant-numeric: tabular-nums; }
@@ -572,6 +578,13 @@ body { padding-bottom: calc(var(--field-h) - 40px); }
 .xbtn.sm { width: 28px; height: 28px; font-size: 14px; margin-left: auto; }
 .tr-check { display: flex; align-items: baseline; gap: 6px; font-size: 14px; flex-wrap: wrap; cursor: pointer; }
 .tr-check .hint { margin: 0; }
+.tr-crop { min-width: 0; margin: 0; padding: 8px 10px 10px; border: 1px solid var(--line); border-radius: 9px; }
+.tr-crop legend { padding: 0 4px; font-size: 14px; font-weight: 700; }
+.tr-crop-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; margin-bottom: 8px; }
+.tr-crop-fields label { display: grid; grid-template-columns: 3em minmax(0, 1fr) 4ch; align-items: center; gap: 6px; font-size: 13px; }
+.tr-crop-fields input { min-width: 0; width: 100%; margin: 0; accent-color: var(--accent); }
+.tr-crop-fields output { text-align: right; font-variant-numeric: tabular-nums; }
+@media (max-width: 480px) { .tr-crop-fields { grid-template-columns: 1fr; } }
 .tr-sum { font-size: 13.5px; font-weight: 600; color: var(--accent); }
 .tr-sum.bad, .tr-prog.bad { color: #c0392b; }
 .tr-prog { display: flex; flex-direction: column; gap: 6px; font-size: 13.5px; }
