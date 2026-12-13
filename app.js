@@ -14,12 +14,11 @@ const DRIVE_FOLDER = (() => {
 const DRIVE_ON = !!(DRIVE_KEY && DRIVE_FOLDER);
 const ADMIN_LINKS = (Array.isArray(CFG.ADMIN_LINKS) ? CFG.ADMIN_LINKS : []).filter((l) => l && /^https:\/\//.test(l.url || ''));
 const ICONS = {
-  code: '<path d="M8.5 7 3.5 12l5 5M15.5 7l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
-  db: '<ellipse cx="12" cy="6" rx="7.5" ry="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4.5 6v12c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3V6M4.5 12c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3" fill="none" stroke="currentColor" stroke-width="2"/>',
-  folder: '<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>',
-  key: '<circle cx="8" cy="15" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="m11 12 8-8m-3 3 2.5 2.5M14 9l2 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
-  link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+  code: '<path fill="currentColor" d="M12 .75a11.25 11.25 0 0 0-3.56 21.92c.56.1.77-.24.77-.54l-.02-2.1c-3.13.68-3.8-1.33-3.8-1.33-.51-1.3-1.25-1.65-1.25-1.65-1.02-.7.08-.68.08-.68 1.13.08 1.72 1.16 1.72 1.16 1 1.72 2.63 1.22 3.27.93.1-.73.39-1.22.71-1.5-2.5-.28-5.13-1.25-5.13-5.56 0-1.23.44-2.24 1.16-3.03-.12-.28-.5-1.43.11-2.98 0 0 .94-.3 3.09 1.16a10.72 10.72 0 0 1 5.62 0c2.15-1.46 3.09-1.16 3.09-1.16.61 1.55.23 2.7.11 2.98a4.36 4.36 0 0 1 1.16 3.03c0 4.32-2.63 5.28-5.14 5.56.4.35.76 1.03.76 2.08v3.09c0 .3.2.65.77.54A11.25 11.25 0 0 0 12 .75Z"/>',
+  db: '<path fill="#3ecf8e" d="M13.3 23.4c-.5.6-1.4.3-1.4-.4V12h8.9c1 0 1.6 1.1 1 1.9Z"/><path fill="#37bd83" d="M10.7.6c.5-.6 1.4-.3 1.4.4v11H3.2c-1 0-1.6-1.1-1-1.9Z"/>',
+  folder: '<path fill="#0f9d58" d="M8 2h7L7 17H0Z"/><path fill="#f4b400" d="M8 2h7l9 15h-7Z"/><path fill="#4285f4" d="M0 17h24l-3.5 6h-17Z"/>',
 };
+const DRIVE_ADMIN = CFG.DRIVE_ADMIN || {};
 const BUCKET = 'media';
 const MAX_FILE = 50 * 1024 * 1024; // Supabase 무료 요금제 파일 1개 한도
 
@@ -211,9 +210,9 @@ async function supabaseBackend() {
       return chk(await sb.from('items').insert(row).select().single());
     },
     async deleteItem(it) {
+      const files = [...new Set([it.file_path, it.cover_path].filter(Boolean))];
+      if (files.length) chk(await sb.storage.from(BUCKET).remove(files));
       chk(await sb.from('items').delete().eq('id', it.id));
-      const files = [it.file_path, it.cover_path].filter(Boolean);
-      if (files.length) await sb.storage.from(BUCKET).remove(files);
     },
     async upload(file) {
       const ext = (file.name.match(/\.([a-z0-9]{1,8})$/i)?.[1] || 'bin').toLowerCase();
@@ -501,15 +500,17 @@ function playable(it) {
   if (it.kind === 'drive') return !!driveId(it.url);
   return !!mediaSrc(it);
 }
+let smallFrameObserver;
 function stopInline() {
   if (!S.playing) return;
   const el = document.querySelector(`#grid [data-id="${S.playing}"]`);
   const it = byId(S.playing);
   S.playing = null;
+  smallFrameObserver?.disconnect();
   stopMediaIn(el);
   if (el && it) el.outerHTML = cardHTML(it);
 }
-// 카드에서 재생할 때는 썸네일 크기 그대로 그 자리에서 재생해요(자동으로 커지지 않아요).
+// 재생 중에는 카드 안의 제목 자리까지 플레이어로 써요.
 // 영상 왼쪽 위 버튼으로 '크게(한 줄 전체)'와 '작게(썸네일 크기)'를 오가요. 플레이어를 옮기지 않고 모양만 바꿔서 끊기지 않아요.
 // 참고: 유튜브·드라이브 플레이어는 200×200px보다 작으면 조작 버튼을 숨겨서, fitSmallFrame이 크게 그린 뒤 줄여 보여 줘요.
 const ZOOM_IN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>';
@@ -539,9 +540,14 @@ function playInline(el, it) {
   }
   const th = card.querySelector('.thumb');
   const zoom = '<button class="zoom" type="button" data-zoom></button>';
-  const bar = `<div class="pbar mini"><button class="btn" data-stop title="재생 닫기">■ 닫기</button><button class="btn" data-open title="게시글·댓글 보기">게시글·댓글</button></div>`;
+  const meta = card.querySelector('.cmeta');
+  const spacer = document.createElement('div');
+  spacer.className = 'cmeta playing-spacer';
+  spacer.innerHTML = meta.innerHTML;
+  spacer.setAttribute('aria-hidden', 'true');
+  meta.before(spacer);
   card.classList.add('playing');
-  th.outerHTML = `<div class="thumb playing">${player}${zoom}</div>${bar}`;
+  th.outerHTML = `<div class="thumb playing">${player}${zoom}<button class="zoom stop" type="button" data-stop title="재생 닫기" aria-label="재생 닫기">×</button><button class="zoom player-info" type="button" data-open title="게시글·댓글 보기" aria-label="게시글·댓글 보기">ⓘ</button></div>`;
   setZoom(card, false);
   wirePlayers(card);
   fitSmallFrame(card);
@@ -551,7 +557,7 @@ function playInline(el, it) {
 const FRAME_MIN = 202;
 function fitSmallFrame(card) {
   const pl = card.querySelector('.thumb.playing .pl');
-  const fr = pl?.querySelector('iframe, video');
+  const fr = pl?.querySelector('iframe');
   if (!fr || typeof ResizeObserver === 'undefined') return;
   const fit = () => {
     const w = pl.clientWidth, h = pl.clientHeight;
@@ -559,7 +565,8 @@ function fitSmallFrame(card) {
     if (k === 1) { fr.style.cssText = ''; return; }
     fr.style.cssText = `inset:auto;left:0;top:0;width:${w * k}px;height:${h * k}px;transform:scale(${1 / k});transform-origin:0 0`;
   };
-  new ResizeObserver(fit).observe(pl);
+  smallFrameObserver = new ResizeObserver(fit);
+  smallFrameObserver.observe(pl);
   fit();
 }
 
@@ -585,9 +592,6 @@ function renderBoards() {
   if (S.owner) h += S.boardsMissing
     ? '<p class="bd-note">게시판을 쓰려면 Supabase SQL Editor에서 <b>supabase_boards.sql</b>을 한 번 실행해 주세요.</p>'
     : '<button class="bd-add" data-badd>+ 게시판 추가</button>';
-  if (S.owner && ADMIN_LINKS.length) {
-    h += `<div class="adm"><div class="side-h">관리 바로가기 <small>나만 보여요</small></div>${ADMIN_LINKS.map((l) => `<a class="adm-a" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer" title="${esc(l.label)} 새 탭에서 열기"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[l.icon] || ICONS.link}</svg><span>${esc(l.label)}</span></a>`).join('')}</div>`;
-  }
   $('#boards').innerHTML = h;
 }
 const boardName = (id) => S.boards.find((b) => b.id === id)?.name || '';
@@ -655,6 +659,7 @@ function renderCal() {
       <button class="cal-nav" data-cal="prev" aria-label="이전 달">‹</button>
       <select id="cal-y" aria-label="년">${ys}</select><select id="cal-m" aria-label="월">${ms}</select>
       <button class="cal-nav" data-cal="next" aria-label="다음 달">›</button>
+      <button class="cal-nav" data-cal-close title="달력 닫기" aria-label="달력 닫기">×</button>
     </div>
     <div class="cal-tools"><span>이 달 자료 ${monthN}개</span><button class="linkbtn" data-cal="today">오늘로</button></div>
     <div class="cal-grid">${WD.map((w, i) => `<span class="wd${i === 0 ? ' sun' : ''}${i === 6 ? ' sat' : ''}">${w}</span>`).join('')}${cells}</div>
@@ -715,9 +720,14 @@ function wireCalendarResize() {
   const side = $('#cal-side'), cal = $('#cal'), grip = $('#cal-grip');
   if (!side || !cal || !grip) return; // index.html이 예전 것이어도 나머지는 동작하게
   const DEF = 0.85;
-  const wide = () => innerWidth > 1000;              // 넓은 화면은 달력이 가운데라 양쪽으로 커져요
-  const base = () => (wide() ? 330 : 420);           // 100%일 때 달력 폭(px)
-  const room = () => { const cs = getComputedStyle(side); return side.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight); };
+  const wide = () => innerWidth > 1000;
+  const base = () => (wide() ? 330 : 420);
+  const room = () => {
+    const layout = $('#layout');
+    const cs = getComputedStyle(layout);
+    const width = layout.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    return wide() ? width * 0.42 : width;
+  };
   let z = parseFloat(localStorage.getItem('lib-calz')) || DEF;
   if (z > 3) z /= 100; // 예전 조절바는 85처럼 %로 저장했어요
   const apply = (v) => {
@@ -733,7 +743,7 @@ function wireCalendarResize() {
     e.preventDefault();
     try { grip.setPointerCapture(e.pointerId); } catch { /* 끌기 중 손가락이 이미 떨어진 경우 */ }
     const r = cal.getBoundingClientRect();
-    d = { x: e.clientX, y: e.clientY, z, w: r.width, h: r.height, k: wide() ? 2 : 1 };
+    d = { x: e.clientX, y: e.clientY, z, w: r.width, h: r.height, k: wide() ? -1 : 1 };
     document.body.classList.add('cal-resizing');
   });
   grip.addEventListener('pointermove', (e) => {
@@ -820,6 +830,7 @@ function renderGrid() {
   $('#size-label').textContent = SIZES[S.size];
   const { top, rest, all: list } = ordered();
   const grid = $('#grid');
+  smallFrameObserver?.disconnect();
   stopMediaIn(grid);
   S.playing = null; // 목록을 다시 그리면 바로 재생 중이던 영상은 멈춰요.
   grid.className = S.size === 0 ? 'grid list' : 'grid';
@@ -840,6 +851,13 @@ function renderGrid() {
 }
 
 function renderOwner() {
+  const links = $('#admin-links');
+  const shortcuts = S.owner ? ADMIN_LINKS.filter((l) => Object.hasOwn(ICONS, l.icon)) : [];
+  links.hidden = !shortcuts.length;
+  links.innerHTML = shortcuts.map((l) => {
+    const label = esc(l.label);
+    return `<a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer" title="${label} 새 탭에서 열기" aria-label="${label} 새 탭에서 열기"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[l.icon]}</svg></a>`;
+  }).join('');
   $('#btn-add').hidden = !S.owner;
   $('#btn-trim').hidden = !S.owner;
   $('#btn-select').hidden = !S.owner;
@@ -912,7 +930,7 @@ function arOf(it) {
 }
 const SPIN = '<div class="spin" aria-live="polite"><i></i><span>영상 불러오는 중…</span></div>';
 function frameHTML(src, it, allow, ref = '') {
-  return `<div class="stage"><div class="pl" style="--ar:16 / 9"><iframe src="${esc(src)}" title="${esc(it.title)}" allow="${allow}" allowfullscreen${ref ? ` referrerpolicy="${ref}"` : ''}></iframe>${SPIN}</div></div>`;
+  return `<div class="stage"><div class="pl" style="--ar:16 / 9"><iframe src="${esc(src)}" title="${esc(it.title)}" allow="${allow}" allowfullscreen data-volume-provider="${it.kind}"${ref ? ` referrerpolicy="${ref}"` : ''}></iframe>${SPIN}</div></div>`;
 }
 function driveFrameHTML(d, it) {
   return `<div class="stage"><div class="pl" style="--ar:${arOf(it)}"><iframe src="https://drive.google.com/file/d/${d}/preview" title="${esc(it.title)}" allow="autoplay; fullscreen" allowfullscreen></iframe>${SPIN}</div></div>`;
@@ -921,6 +939,73 @@ function videoHTML(src, it) {
   const poster = thumbUrl(it);
   return `<div class="stage"><div class="pl" style="--ar:${arOf(it)}"><video src="${esc(src)}" controls autoplay playsinline preload="auto"${poster ? ` poster="${esc(poster)}"` : ''}></video>${SPIN}</div></div>`;
 }
+// 외부 플레이어 API는 해당 영상이 열릴 때만 불러와요.
+let youtubeAPI;
+function loadYouTubeAPI() {
+  if (window.YT?.Player) return Promise.resolve(window.YT);
+  if (!youtubeAPI) youtubeAPI = new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    const timeout = setTimeout(() => fail(), 12000);
+    function fail() {
+      clearTimeout(timeout);
+      script.remove();
+      reject(new Error('YouTube API'));
+    }
+    window.onYouTubeIframeAPIReady = () => {
+      clearTimeout(timeout);
+      resolve(window.YT);
+    };
+    script.src = 'https://www.youtube.com/iframe_api';
+    script.onerror = fail;
+    document.head.append(script);
+  }).catch((error) => { youtubeAPI = null; throw error; });
+  return youtubeAPI;
+}
+
+function wireVolume(pl, media) {
+  const kind = media.dataset.volumeProvider;
+  const add = (initial, setVolume) => {
+    if (!pl.isConnected) return null;
+    pl.insertAdjacentHTML('beforeend', '<label class="pl-volume"><span aria-hidden="true">♪</span><input type="range" min="0" max="100" aria-label="볼륨" title="볼륨"></label>');
+    const slider = pl.querySelector('.pl-volume input');
+    slider.value = initial;
+    slider.addEventListener('input', () => setVolume(Number(slider.value)));
+    return slider;
+  };
+  if (media instanceof HTMLVideoElement) {
+    const slider = add(media.muted ? 0 : media.volume * 100, (value) => {
+      media.volume = value / 100;
+      media.muted = value === 0;
+    });
+    media.addEventListener('volumechange', () => {
+      if (slider) slider.value = media.muted ? 0 : media.volume * 100;
+    });
+  } else if (kind === 'youtube') {
+    loadYouTubeAPI().then((YT) => {
+      if (!media.isConnected) return;
+      new YT.Player(media, { events: { onReady: ({ target }) => {
+        add(target.isMuted() ? 0 : target.getVolume(), (value) => {
+          target.setVolume(value);
+          if (value) target.unMute();
+          else target.mute();
+        });
+      } } });
+    }).catch(() => {}); // 기본 플레이어의 볼륨 조작은 그대로 사용할 수 있어요.
+  } else if (kind === 'vimeo') {
+    import('https://cdn.jsdelivr.net/npm/@vimeo/player@2.30.3/+esm').then(async ({ default: Player }) => {
+      if (!media.isConnected) return;
+      const player = new Player(media);
+      const initial = await player.getVolume();
+      const slider = add(initial * 100, (value) => {
+        player.setVolume(value / 100).catch(() => player.getVolume().then((v) => {
+          if (slider) slider.value = v * 100;
+        }).catch(() => {}));
+      });
+      if (slider) player.on('volumechange', ({ volume }) => { slider.value = volume * 100; });
+    }).catch(() => {});
+  }
+}
+
 // 로딩 표시를 붙여요.
 function wirePlayers(root) {
   root.querySelectorAll('.pl:not([data-wired])').forEach((pl) => {
@@ -928,8 +1013,14 @@ function wirePlayers(root) {
     const spin = (on) => pl.classList.toggle('loading', on);
     spin(true);
     const fr = pl.querySelector('iframe');
-    if (fr) { fr.addEventListener('load', () => spin(false), { once: true }); setTimeout(() => spin(false), 12000); return; }
+    if (fr) {
+      fr.addEventListener('load', () => spin(false), { once: true });
+      setTimeout(() => spin(false), 12000);
+      if (fr.dataset.volumeProvider) wireVolume(pl, fr);
+      return;
+    }
     const v = pl.querySelector('video'); if (!v) return;
+    wireVolume(pl, v);
     v.addEventListener('loadedmetadata', () => {
       if (v.videoWidth && v.videoHeight) pl.style.setProperty('--ar', `${v.videoWidth} / ${v.videoHeight}`);
     });
@@ -951,7 +1042,7 @@ function playerHTML(it) {
   switch (it.kind) {
     case 'youtube': {
       const y = ytInfo(it.url); if (!y) break;
-      const q = `autoplay=1&rel=0&playsinline=1${y.start ? '&start=' + y.start : ''}`;
+      const q = `autoplay=1&rel=0&playsinline=1&enablejsapi=1&origin=${encodeURIComponent(location.origin)}${y.start ? '&start=' + y.start : ''}`;
       return frameHTML(`https://www.youtube.com/embed/${y.id}?${q}`, it, 'autoplay; encrypted-media; picture-in-picture; fullscreen', 'strict-origin-when-cross-origin');
     }
     case 'vimeo': {
@@ -989,6 +1080,19 @@ function playerHTML(it) {
   return '';
 }
 
+function ownerActions(it) {
+  const drive = it.kind === 'drive' && driveId(it.url);
+  const registered = !it.virtual;
+  const hide = it.hidden
+    ? '<button class="btn primary" data-act="unhide">다시 보이기</button>'
+    : '<button class="btn" data-act="hide">게시판에서 숨기기</button>';
+  return `<span class="grow"></span>
+    ${registered ? '<button class="btn" data-act="edit">게시글 수정</button>' : ''}
+    ${hide}
+    ${drive ? '<button class="btn" data-act="drive-rename">드라이브 원본 이름 변경</button>' : ''}
+    ${drive || registered ? `<button class="btn danger" data-act="delete">${drive ? '드라이브 원본 삭제' : it.file_path ? '게시글과 원본 삭제' : '게시글 삭제'}</button>` : ''}`;
+}
+
 function viewerHTML(it) {
   const k = KIND[it.kind] || KIND.link;
   const src = mediaSrc(it);
@@ -1005,7 +1109,7 @@ function viewerHTML(it) {
       ${it.file_path && src ? `<a class="btn" href="${esc(src)}" target="_blank" rel="noopener">파일 열기${it.file_size ? ` · ${fmtSize(it.file_size)}` : ''}</a>` : ''}
       ${S.owner && it.virtual ? `<span class="grow"></span><button class="btn primary" data-act="register">서재에 등록</button>` : ''}
       ${S.owner && ['drive', 'video'].includes(it.kind) ? '<button class="btn" data-act="trim">✂ 자르기</button>' : ''}
-      ${S.owner && !it.virtual ? `<span class="grow"></span><button class="btn" data-act="edit">수정</button>${it.hidden ? '<button class="btn primary" data-act="unhide">다시 보이기</button><button class="btn danger" data-act="purge">완전히 삭제</button>' : `<button class="btn danger" data-act="delete">${it.kind === 'drive' && S.hiddenOk ? '숨기기' : '삭제'}</button>`}` : ''}
+      ${S.owner ? ownerActions(it) : ''}
     </div>
     ${it.body ? `<div class="post">${linkify(it.body)}</div>` : ''}
   </div>
@@ -1137,36 +1241,83 @@ async function copyLink(it) {
   catch { prompt('이 링크를 복사하세요', url); }
 }
 
-async function removeItem(it) {
-  // 드라이브 영상은 지우지 않고 숨겨요. (지우면 다음에 자동 등록으로 다시 생기기 때문)
-  if (it.kind === 'drive' && S.hiddenOk) {
-    if (!confirm(`'${it.title}'을(를) 사이트에서 숨길까요?\n드라이브 파일·게시글·댓글은 그대로 남고, 왼쪽 '숨긴 자료'에서 다시 보이게 할 수 있어요.`)) return;
-    await setHidden(it, true);
-    return;
-  }
-  const inFolder = DRIVE_ON && it.kind === 'drive';
-  if (!confirm(`'${it.title}'을(를) 삭제할까요?\n올린 파일과 댓글도 함께 지워지고 되돌릴 수 없어요.`
-    + (inFolder ? '\n\n※ 이 영상이 드라이브 폴더에 남아 있으면 게시글·댓글 없이 다시 보여요. 사이트에서 완전히 빼려면 드라이브 폴더에서 옮기거나 지우세요.' : ''))) return;
-  try {
-    await api.deleteItem(it);
-    closeViewer();
-    await reload();
-    toast('삭제했어요');
-  } catch (e) { toast(niceError(e)); }
-}
-// 숨긴 자료를 서재에서 완전히 지워요(게시글·댓글 포함). 드라이브 폴더에 영상이 남아 있으면 다음에 새로 등록돼요.
-async function purgeItem(it) {
-  if (!confirm(`'${it.title}'을(를) 완전히 삭제할까요?\n게시글과 댓글도 함께 지워지고 되돌릴 수 없어요.`)) return;
-  try { await api.deleteItem(it); closeViewer(); await reload(); toast('완전히 삭제했어요'); }
+const originalOperations = new Set();
+const trashedOriginals = new Set();
+
+async function withOriginalOperation(it, action) {
+  const key = it.kind === 'drive' ? driveId(it.url) : it.id;
+  if (!S.owner || !key || originalOperations.has(key)) return;
+  originalOperations.add(key);
+  try { await action(key); }
   catch (e) { toast(niceError(e)); }
+  finally { originalOperations.delete(key); }
 }
-async function setHidden(it, hidden) {
-  try {
-    await api.updateItems([it.id], { hidden });
+
+async function driveOriginal(it, id) {
+  if (api.demo && !DRIVE_ADMIN.clientId) {
+    throw new Error('데모에서는 실제 드라이브 파일을 바꾸지 않아요.');
+  }
+  if (!DRIVE_ADMIN.clientId || !DRIVE_ADMIN.projectNumber || !DRIVE_ADMIN.pickerKey) {
+    throw new Error('드라이브 원본 관리를 쓰려면 먼저 Google Cloud 연결 설정을 해 주세요.');
+  }
+  const address = new URL('./drive-admin.js' + new URL(import.meta.url).search, import.meta.url);
+  const { openDriveOriginal } = await import(address.href);
+  return openDriveOriginal(DRIVE_ADMIN, { id, title: it.title, folder: S.driveMeta[id] ? DRIVE_FOLDER : '' });
+}
+
+async function renameOriginal(it) {
+  await withOriginalOperation(it, async (id) => {
+    const original = await driveOriginal(it, id);
+    if (!original || !S.owner) return;
+    if (!original.file.capabilities?.canRename) throw new Error('이 구글 계정에는 파일 이름 변경 권한이 없어요.');
+    const name = prompt('새 드라이브 파일명 (확장자 포함)', original.file.name)?.trim();
+    if (!name || name === original.file.name) return;
+    await original.rename(name);
+    await reload();
+    refreshOpen();
+    toast('드라이브 원본 파일명을 바꿨어요');
+  });
+}
+
+async function removeItem(it) {
+  await withOriginalOperation(it, async (id) => {
+    if (it.kind === 'drive') {
+      if (!trashedOriginals.has(id)) {
+        const original = await driveOriginal(it, id);
+        if (!original || !S.owner) return;
+        if (!original.file.trashed && !original.file.capabilities?.canTrash) {
+          throw new Error('이 구글 계정에는 파일을 휴지통으로 옮길 권한이 없어요.');
+        }
+        if (!confirm(`‘${original.file.name}’을(를) 드라이브 휴지통으로 옮길까요?\n서재 게시글과 댓글도 삭제됩니다.`)) return;
+        if (!original.file.trashed) await original.trash();
+        trashedOriginals.add(id);
+      }
+    } else {
+      const contents = it.file_path ? '올린 원본 파일, 게시글, 댓글' : '게시글과 댓글';
+      if (!confirm(`‘${it.title}’의 ${contents}을(를) 삭제할까요?\n삭제한 내용은 되돌릴 수 없어요.`)) return;
+    }
+    try {
+      if (!it.virtual) await api.deleteItem(it);
+    } catch (error) {
+      if (it.kind !== 'drive') throw error;
+      throw new Error('드라이브 원본은 휴지통으로 옮겼어요. 이 화면에서 삭제 버튼을 다시 눌러 게시글 삭제를 마쳐 주세요.');
+    }
+    trashedOriginals.delete(id);
     closeViewer();
     await reload();
-    toast(hidden ? "숨겼어요. 왼쪽 '숨긴 자료'에서 다시 보이게 할 수 있어요" : '다시 보이게 했어요');
-  } catch (e) { toast(niceError(e)); }
+    toast(it.kind === 'drive' ? '드라이브 휴지통으로 옮기고 서재에서 삭제했어요' : '삭제했어요');
+  });
+}
+
+async function setHidden(it, hidden) {
+  await withOriginalOperation(it, async () => {
+    if (!S.hiddenOk) throw new Error('Supabase SQL Editor에서 supabase_auto.sql을 먼저 실행해 주세요.');
+    if (it.virtual) await api.saveItem({ ...driveRow(it), hidden: true });
+    else await api.updateItems([it.id], { hidden });
+    closeViewer();
+    await reload();
+    toast(hidden ? "숨겼어요. 왼쪽 ‘숨긴 자료’에서 다시 보이게 할 수 있어요" : '다시 보이게 했어요');
+  });
 }
 
 // ───────────────────────── 영상 자르기 (관리자 전용, trim.js) ─────────────────────────
@@ -1462,6 +1613,7 @@ function closeLogin() {
 }
 async function logout() {
   await api.signOut();
+  if (byId(S.open)?.hidden) closeViewer();
   S.owner = false; S.sel = null; S.board = S.board === 'hidden' ? '' : S.board; await reload(); renderSelbar(); refreshOpen();
   toast('로그아웃했어요');
 }
@@ -1512,7 +1664,23 @@ function bindUI() {
   });
   wireCalendarPick();
   wireCalendarResize();
-  $('#cal-toggle').addEventListener('click', () => $('#cal-side').classList.toggle('open'));
+  const calToggle = $('#cal-toggle');
+  const calSide = $('#cal-side');
+  const desktop = matchMedia('(min-width: 1001px)');
+  let calendarChoice = null;
+  const showCalendar = (open) => {
+    calSide.hidden = !open;
+    $('#layout').classList.toggle('cal-open', open);
+    calToggle.setAttribute('aria-expanded', String(open));
+  };
+  showCalendar(desktop.matches);
+  desktop.addEventListener('change', () => showCalendar(calendarChoice ?? desktop.matches));
+  calToggle.addEventListener('click', () => showCalendar(calendarChoice = calSide.hidden));
+  $('#cal').addEventListener('click', (e) => {
+    if (!e.target.closest('[data-cal-close]')) return;
+    showCalendar(calendarChoice = false);
+    calToggle.focus();
+  });
   $('#btn-add').addEventListener('click', () => openEditor());
   $('#btn-trim').addEventListener('click', () => openTrim());
   $('#btn-select').addEventListener('click', () => (S.sel ? endSelect() : startSelect()));
@@ -1538,9 +1706,10 @@ function bindUI() {
       else if (act === 'edit' && it && !it.virtual) openEditor(it);
       else if (act === 'trim' && it && S.owner) { closeViewer(); openTrim(it); }
       else if (act === 'register' && it?.virtual) openEditor(null, null, { url: it.url, title: it.title, item_date: it.item_date });
-      else if (act === 'delete' && it && !it.virtual) removeItem(it);
+      else if (act === 'hide' && it && !it.hidden) setHidden(it, true);
       else if (act === 'unhide' && it?.hidden) setHidden(it, false);
-      else if (act === 'purge' && it?.hidden) purgeItem(it);
+      else if (act === 'drive-rename' && it?.kind === 'drive') renameOriginal(it);
+      else if (act === 'delete' && it) removeItem(it);
       return;
     }
     const t = e.target.closest('[data-tag]');
