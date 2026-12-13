@@ -9,8 +9,8 @@
 <meta property="og:description" content="영상, 사진, 자료를 모아 두고 기록하는 서재">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <!-- 파일을 고쳐 올릴 때마다 아래 v= 숫자를 바꿔요. 브라우저에 남은 예전 파일과 섞이지 않게 해요. -->
-<link rel="stylesheet" href="style.css?v=20261213-4">
-<script type="module" src="app.js?v=20261213-4"></script>
+<link rel="stylesheet" href="style.css?v=20261213-7">
+<script type="module" src="app.js?v=20261213-7"></script>
 </head>
 <body data-size="2">
 <div id="banner" class="banner" hidden></div>
@@ -29,12 +29,15 @@
   <div class="tool-row">
     <div id="kind-chips" class="chips"></div>
     <div class="tool-right">
-      <button id="cal-toggle" class="btn" type="button" aria-controls="cal-side" aria-expanded="false">달력</button>
       <select id="collection" aria-label="컬렉션"></select>
       <select id="sort" aria-label="정렬"></select>
       <div id="view-mode" class="view-mode" role="group" aria-label="게시글 보기 방식">
-        <button class="btn" type="button" data-view="card" aria-pressed="true">카드</button>
-        <button class="btn" type="button" data-view="list" aria-pressed="false">세로 목록</button>
+        <button class="btn" type="button" data-view="card" aria-pressed="true" aria-label="카드 보기" title="카드 보기">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+        </button>
+        <button class="btn" type="button" data-view="list" aria-pressed="false" aria-label="세로 목록 보기" title="세로 목록 보기">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="7" rx="1"/><rect x="4" y="14" width="16" height="7" rx="1"/></svg>
+        </button>
       </div>
       <label id="card-size" class="size">
         <span>크기</span>
@@ -55,10 +58,12 @@
     <div id="status" class="status"></div>
     <div id="grid" class="grid"></div>
   </main>
-  <aside id="cal-side" class="cal-side" aria-label="달력" hidden>
-    <div class="cal-box">
+  <aside id="cal-side" class="cal-side" aria-label="달력">
+    <button id="cal-toggle" class="btn" type="button" aria-controls="cal-box" aria-expanded="false">달력 열기</button>
+    <div id="cal-box" class="cal-box" hidden>
       <div id="cal" class="cal"></div>
-      <span id="cal-grip" class="cal-grip" title="끌어서 달력 크기 조절 (두 번 누르면 기본 크기)" aria-hidden="true"></span>
+      <span class="cal-grip cal-grip-left" data-cal-grip="left" title="끌어서 달력 크기 조절 (두 번 누르면 기본 크기)" aria-hidden="true"></span>
+      <span id="cal-grip" class="cal-grip" data-cal-grip="right" title="끌어서 달력 크기 조절 (두 번 누르면 기본 크기)" aria-hidden="true"></span>
     </div>
   </aside>
 </div>

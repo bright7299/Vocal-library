@@ -30,9 +30,9 @@ const KIND = {
   image: { label: '사진', group: 'image' },
   file: { label: '파일', group: 'file' },
   link: { label: '링크', group: 'link' },
-  note: { label: '메모', group: 'note' },
+  note: { label: '글', group: 'note' },
 };
-const GROUPS = [['all', '전체'], ['video', '영상'], ['image', '사진'], ['file', '파일'], ['link', '링크'], ['note', '메모']];
+const GROUPS = [['all', '전체'], ['video', '영상'], ['image', '사진'], ['file', '파일'], ['link', '링크'], ['note', '글']];
 const SIZES = ['목록', '작게', '보통', '크게', '아주 크게'];
 const SORTS = [['new', '최근 등록순'], ['date', '날짜 최신순'], ['old', '날짜 오래된순'], ['title', '제목순']];
 const PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg>';
@@ -469,22 +469,9 @@ function phHTML(it) {
 }
 const pickCls = (it) => (S.sel ? ' sel-mode' + (S.sel.has(it.id) ? ' picked' : '') : '');
 function cardHTML(it) {
-  const k = KIND[it.kind] || KIND.link;
   const n = S.counts[it.id] || 0;
   const cm = n ? `<span class="cmc" title="댓글 ${n}개">댓글 ${n}</span>` : '';
   const canPlay = playable(it);
-  if (S.size === 0) {
-    return `<div class="row${pickCls(it)}" data-id="${it.id}">${S.sel ? '<span class="pick" aria-hidden="true"></span>' : ''}
-      ${canPlay ? `<button class="r-play" data-play aria-label="여기서 재생: ${esc(it.title)}">${PLAY}</button>` : '<span class="r-sp"></span>'}
-      <button class="r-main" data-open>
-        <span class="r-no">${noLabel(it)}</span>
-        <span class="r-kind k-${k.group}">${k.label}</span>
-        <span class="r-title">${esc(it.title)}</span>
-        <span class="r-coll">${esc(it.collection || '')}</span>
-        <span class="r-date">${fmtDate(it.item_date)}</span>
-        <span class="r-cm">${cm}</span>
-      </button></div>`;
-  }
   return `<article class="card${pickCls(it)}" data-id="${it.id}">${S.sel ? '<span class="pick" aria-hidden="true"></span>' : ''}
     <button class="thumb" ${canPlay ? `data-play aria-label="여기서 재생: ${esc(it.title)}"` : `data-open aria-label="${esc(it.title)} 열기"`}>${thumbHTML(it)}${canPlay ? `<span class="play">${PLAY}</span>` : ''}</button>
     <button class="cmeta" data-open>
@@ -531,14 +518,6 @@ function playInline(el, it) {
   const player = playerHTML(it);
   if (!player) { openItem(it); return; }
   S.playing = it.id;
-  if (card.classList.contains('row')) {
-    const bar = `<div class="pbar"><button class="btn" data-stop>■ 재생 닫기</button><button class="btn" data-open>게시글·댓글 보기</button></div>`;
-    card.classList.add('playing');
-    card.insertAdjacentHTML('beforeend', `<div class="row-player">${player}${bar}</div>`);
-    wirePlayers(card);
-    requestAnimationFrame(() => card.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
-    return;
-  }
   const th = card.querySelector('.thumb');
   const zoom = '<button class="zoom" type="button" data-zoom></button>';
   const meta = card.querySelector('.cmeta');
@@ -665,12 +644,11 @@ function renderCal() {
       <button class="cal-nav" data-cal="prev" aria-label="이전 달">‹</button>
       <select id="cal-y" aria-label="년">${ys}</select><select id="cal-m" aria-label="월">${ms}</select>
       <button class="cal-nav" data-cal="next" aria-label="다음 달">›</button>
-      <button class="cal-nav" data-cal-close title="달력 닫기" aria-label="달력 닫기">×</button>
     </div>
     <div class="cal-tools"><span>이 달 자료 ${monthN}개</span><button class="linkbtn" data-cal="today">오늘로</button></div>
     <div class="cal-grid">${WD.map((w, i) => `<span class="wd${i === 0 ? ' sun' : ''}${i === 6 ? ' sat' : ''}">${w}</span>`).join('')}${cells}</div>
     ${S.days.size ? `<div class="cal-sel"><b>${esc(daysLabel(true))}</b> 자료 ${[...S.days].reduce((a, k) => a + (cnt[k] || 0), 0)}개<button class="linkbtn" data-cal="clear">선택 해제</button></div>` : ''}`;
-  $('#cal-toggle').textContent = S.days.size ? `달력 · ${daysLabel(true)}` : '달력';
+  $('#cal-toggle').title = S.days.size ? `선택 날짜: ${daysLabel(true)}` : '';
 }
 // 고른 날짜를 글로: 하루 / 이어진 기간 / 몇 날
 function daysLabel(short = false) {
@@ -721,10 +699,9 @@ function applyDays(set, anchor) {
   renderGrid();
   window.scrollTo({ top: y, behavior: 'instant' });
 }
-// 달력 크기: 오른쪽 아래 모서리를 끌어서 조절(두 번 누르면 기본 85%). 이 브라우저에 기억해요.
+// 아래쪽 모서리로 달력 크기 조절. 두 번 누르면 기본 85%.
 function wireCalendarResize() {
-  const side = $('#cal-side'), cal = $('#cal'), grip = $('#cal-grip');
-  if (!side || !cal || !grip) return; // index.html이 예전 것이어도 나머지는 동작하게
+  const side = $('#cal-side'), cal = $('#cal');
   const DEF = 0.85;
   const wide = () => innerWidth > 1000;
   const base = () => (wide() ? 330 : 420);
@@ -744,25 +721,37 @@ function wireCalendarResize() {
   apply(z);
   addEventListener('resize', () => apply(parseFloat(localStorage.getItem('lib-calz')) || z));
   let d = null;
-  grip.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0) return;
-    e.preventDefault();
-    try { grip.setPointerCapture(e.pointerId); } catch { /* 끌기 중 손가락이 이미 떨어진 경우 */ }
-    const r = cal.getBoundingClientRect();
-    d = { x: e.clientX, y: e.clientY, z, w: r.width, h: r.height, k: wide() ? -1 : 1 };
-    document.body.classList.add('cal-resizing');
-  });
-  grip.addEventListener('pointermove', (e) => {
-    if (!d) return;
+  const move = (e) => {
+    if (e.pointerId !== d?.id) return;
     const wx = d.w + d.k * (e.clientX - d.x);
     const wy = d.w + (e.clientY - d.y) * (d.w / d.h);
     const w = Math.abs(wx - d.w) >= Math.abs(wy - d.w) ? wx : wy;
     apply(d.z * w / d.w);
+  };
+  const end = (e) => {
+    if (e.pointerId !== d?.id) return;
+    d = null;
+    document.body.classList.remove('cal-resizing');
+    document.body.style.removeProperty('--cal-resize-cursor');
+    localStorage.setItem('lib-calz', z.toFixed(3));
+  };
+  side.querySelectorAll('[data-cal-grip]').forEach((grip) => {
+    const left = grip.dataset.calGrip === 'left';
+    grip.addEventListener('pointerdown', (e) => {
+      if (d || e.button !== 0) return;
+      e.preventDefault();
+      grip.setPointerCapture(e.pointerId);
+      const r = cal.getBoundingClientRect();
+      d = { id: e.pointerId, x: e.clientX, y: e.clientY, z, w: r.width, h: r.height, k: left || wide() ? -1 : 1 };
+      document.body.style.setProperty('--cal-resize-cursor', left ? 'nesw-resize' : 'nwse-resize');
+      document.body.classList.add('cal-resizing');
+    });
+    grip.addEventListener('pointermove', move);
+    grip.addEventListener('pointerup', end);
+    grip.addEventListener('pointercancel', end);
+    grip.addEventListener('lostpointercapture', end);
+    grip.addEventListener('dblclick', () => { apply(DEF); localStorage.setItem('lib-calz', z.toFixed(3)); });
   });
-  const end = () => { if (!d) return; d = null; document.body.classList.remove('cal-resizing'); localStorage.setItem('lib-calz', z.toFixed(3)); };
-  grip.addEventListener('pointerup', end);
-  grip.addEventListener('pointercancel', end);
-  grip.addEventListener('dblclick', () => { apply(DEF); localStorage.setItem('lib-calz', z.toFixed(3)); });
 }
 function wireCalendarPick() {
   const cal = $('#cal');
@@ -820,7 +809,7 @@ function renderFilters() {
   const colls = [...new Set(S.items.map((x) => x.collection).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ko'));
   if (S.collection && !colls.includes(S.collection)) S.collection = '';
   $('#collection').innerHTML = `<option value="">모든 컬렉션</option>` + colls.map((c) => `<option${c === S.collection ? ' selected' : ''}>${esc(c)}</option>`).join('');
-  $('#collection').hidden = !colls.length;
+  $('#collection').disabled = !colls.length;
   $('#coll-list').innerHTML = colls.map((c) => `<option value="${esc(c)}">`).join('');
 
   const tc = {};
@@ -831,10 +820,9 @@ function renderFilters() {
 }
 
 function renderGrid() {
-  document.body.dataset.size = S.size;
+  document.body.dataset.size = S.cardSize;
   $('#size').value = S.cardSize;
   $('#size-label').textContent = SIZES[S.cardSize];
-  $('#card-size').hidden = S.size === 0;
   $('#view-mode [data-view="card"]').setAttribute('aria-pressed', String(S.size !== 0));
   $('#view-mode [data-view="list"]').setAttribute('aria-pressed', String(S.size === 0));
   const { top, rest, all: list } = ordered();
@@ -842,7 +830,7 @@ function renderGrid() {
   smallFrameObserver?.disconnect();
   stopMediaIn(grid);
   S.playing = null; // 목록을 다시 그리면 바로 재생 중이던 영상은 멈춰요.
-  grid.className = S.size === 0 ? 'grid list' : 'grid';
+  grid.className = S.size === 0 ? 'grid vertical' : 'grid';
   if (!S.items.length) {
     grid.innerHTML = `<div class="empty"><p>아직 등록된 자료가 없어요.</p>${S.owner ? '<p>오른쪽 위 <b>+ 자료 추가</b>를 누르거나 파일을 화면에 끌어다 놓으세요.</p>' : ''}</div>`;
   } else if (top) {
@@ -870,7 +858,7 @@ function renderOwner() {
   $('#btn-add').hidden = !S.owner;
   $('#btn-trim').hidden = !S.owner;
   $('#btn-select').hidden = !S.owner;
-  $('#btn-select').textContent = S.sel ? '선택 끝내기' : '여러 개 옮기기';
+  $('#btn-select').setAttribute('aria-pressed', String(Boolean(S.sel)));
   $('#btn-login').textContent = S.owner ? '로그아웃' : '관리자';
 }
 
@@ -1427,7 +1415,7 @@ function edUpdate() {
       link: `웹 링크 · ${hostOf(u)}`,
     }[kind];
   } else if (ed.item?.file_path && !ed.dropFile) txt = `현재 파일 유지: ${ed.item.file_name || ''} ${fmtSize(ed.item.file_size)}`;
-  else txt = '메모 · 주소나 파일 없이 글만 남겨요';
+  else txt = '글 · 주소나 파일 없이 남겨요';
   const box = $('#ed-kind');
   box.textContent = txt; box.classList.toggle('bad', bad);
   $('#ed-file-name').innerHTML = ed.file ? `${esc(ed.file.name)} <button type="button" class="linkbtn" data-ed="unfile">빼기</button>`
@@ -1648,7 +1636,8 @@ function bindUI() {
   $('#tag-row').addEventListener('click', (e) => { const b = e.target.closest('[data-tag]'); if (b) { S.tag = S.tag === b.dataset.tag ? '' : b.dataset.tag; render(); } });
   $('#q').addEventListener('input', (e) => { S.q = e.target.value; renderGrid(); });
   $('#size').addEventListener('input', (e) => {
-    S.size = S.cardSize = Number(e.target.value);
+    S.cardSize = Number(e.target.value);
+    if (S.size !== 0) S.size = S.cardSize;
     localStorage.setItem('lib-card-size', S.cardSize);
     localStorage.setItem('lib-size', S.size);
     renderGrid();
@@ -1694,22 +1683,17 @@ function bindUI() {
   wireCalendarPick();
   wireCalendarResize();
   const calToggle = $('#cal-toggle');
-  const calSide = $('#cal-side');
+  const calBox = $('#cal-box');
   const desktop = matchMedia('(min-width: 1001px)');
   let calendarChoice = null;
   const showCalendar = (open) => {
-    calSide.hidden = !open;
-    $('#layout').classList.toggle('cal-open', open);
+    calBox.hidden = !open;
+    calToggle.textContent = open ? '달력 닫기' : '달력 열기';
     calToggle.setAttribute('aria-expanded', String(open));
   };
   showCalendar(desktop.matches);
   desktop.addEventListener('change', () => showCalendar(calendarChoice ?? desktop.matches));
-  calToggle.addEventListener('click', () => showCalendar(calendarChoice = calSide.hidden));
-  $('#cal').addEventListener('click', (e) => {
-    if (!e.target.closest('[data-cal-close]')) return;
-    showCalendar(calendarChoice = false);
-    calToggle.focus();
-  });
+  calToggle.addEventListener('click', () => showCalendar(calendarChoice = calBox.hidden));
   $('#btn-add').addEventListener('click', () => openEditor());
   $('#btn-trim').addEventListener('click', () => openTrim());
   $('#btn-select').addEventListener('click', () => (S.sel ? endSelect() : startSelect()));
